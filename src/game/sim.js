@@ -45,12 +45,23 @@ export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "s
   };
 }
 
+export const MAX_CREW = 8;
+
 export function addWatchkeeper(state, id, name = "Watchkeeper") {
-  if (state.players[id]) return state.players[id];
+  const existing = state.players[id];
+  if (existing) {
+    // Back aboard after a dropped connection: same oilskin, same place
+    existing.away = false;
+    existing.name = name || existing.name;
+    return existing;
+  }
   const index = Object.keys(state.players).length;
+  const used = new Set(Object.values(state.players).map((player) => player.colour));
   const player = {
     id,
     name,
+    colour: [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !used.has(c)) ?? index % 8,
+    away: false,
     x: 57.6 - index * 0.9,
     y: FLOORS.bridge,
     vx: 0,
@@ -67,7 +78,32 @@ export function addWatchkeeper(state, id, name = "Watchkeeper") {
     working: null,
   };
   state.players[id] = player;
+  if (index > 0) state.log.push({ clock: state.clock, text: `${name} comes up on deck to join the watch.`, severity: 0 });
   return player;
+}
+
+// A watchkeeper whose connection dropped stays aboard, standing still, but no longer
+// counts towards the crew; after a while they are gone for good. Their lantern is
+// left hanging where they stood so nobody is robbed of light.
+export function setAway(state, id, away = true) {
+  const player = state.players[id];
+  if (!player || player.away === away) return;
+  player.away = away;
+  player.working = null;
+  if (away) {
+    if (player.carrying && player.mode === "walk" && state.lanterns.length < MAX_HUNG_LANTERNS) {
+      handleLantern(state, player);
+    }
+    player.awaySince = state.seconds;
+    state.log.push({ clock: state.clock, text: `${player.name} has gone below and does not answer.`, severity: 0 });
+  }
+}
+
+export function removeWatchkeeper(state, id) {
+  const player = state.players[id];
+  if (!player) return;
+  setAway(state, id, true);
+  delete state.players[id];
 }
 
 export function timeScale(state) {
@@ -82,7 +118,9 @@ export function getConditions(state) {
 
 // One fixed simulation step. inputs: { [playerId]: { moveX, moveY, run, interact, lantern } }
 // Edge-triggered inputs (interact, lantern) are consumed here.
-export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
+// predict: a co-op guest between snapshots from the host. Only the sea, the ship's
+// motion and the guest's own walking move; everything else waits for the host.
+export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1, predict = false } = {}) {
   dt = clamp(dt, 0, 0.1);
   if (dt === 0) return state;
   const previousSeconds = state.seconds;
@@ -95,6 +133,14 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
   }
 
   const weather = applyStoryWeather(state, getWeather(state.clock, state.seed));
+  if (predict) {
+    stepShipMotion(state, dt, weather);
+    for (const [id, input] of Object.entries(inputs)) {
+      const player = state.players[id];
+      if (player && !player.away) stepPlayer(state, player, input, dt);
+    }
+    return state;
+  }
   stepSystems(state, dt, weather);
   stepStory(state, dt, weather);
   if (!state.outcome && state.clock >= NIGHT_END) {
@@ -108,7 +154,9 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
 
   for (const player of Object.values(state.players)) {
     const input = inputs[player.id] ?? {};
-    stepPlayer(state, player, input, dt);
+    if (player.away) continue;
+    // A guest walks on their own screen and tells us where they are.
+    if (!(input.pose && applyPose(player, input.pose))) stepPlayer(state, player, input, dt);
     stepActions(state, player, input, dt);
     if (input.lantern) {
       input.lantern = false;
@@ -178,6 +226,32 @@ function stepPlayer(state, player, input, dt) {
   const room = player.mode === "climb" ? roomContaining(player.x, player.y + 0.3) : roomAt(player.x, player.y);
   if (room) player.room = room.id;
   if (player.looking && Math.abs(player.looking.x - player.x) > INTERACT_RANGE * 1.6) player.looking = null;
+}
+
+const POSE_KEYS = ["x", "y", "vx", "facing", "mode", "connector", "t", "stride", "room"];
+
+export function poseOf(player) {
+  return Object.fromEntries(POSE_KEYS.map((key) => [key, player[key]]));
+}
+
+function applyPose(player, pose) {
+  if (!pose || !Number.isFinite(pose.x) || !Number.isFinite(pose.y)) return false;
+  if (pose.mode !== "walk" && pose.mode !== "climb") return false;
+  if (pose.mode === "walk" && !floorNameAt(pose.y)) return false;
+  if (pose.mode === "climb" && !CONNECTORS.some((entry) => entry.id === pose.connector)) return false;
+  // Ignore anything that is not a plausible step from where they were
+  if (Math.abs(pose.x - player.x) > 8 || Math.abs(pose.y - player.y) > 8) return false;
+  player.x = clamp(pose.x, -2, 98);
+  player.y = pose.y;
+  player.vx = clamp(Number(pose.vx) || 0, -4, 4);
+  player.facing = pose.facing === -1 ? -1 : 1;
+  player.mode = pose.mode;
+  player.connector = pose.mode === "climb" ? pose.connector : null;
+  player.t = clamp(Number(pose.t) || 0, 0, 1);
+  player.stride = Number(pose.stride) || 0;
+  const room = player.mode === "climb" ? roomContaining(player.x, player.y + 0.3) : roomAt(player.x, player.y);
+  if (room) player.room = room.id;
+  return true;
 }
 
 function stepWalk(state, player, moveX, moveY, run, dt) {

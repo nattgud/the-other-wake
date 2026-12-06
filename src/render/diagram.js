@@ -2,6 +2,7 @@
 // hatches and where everyone is. Small in the HUD, large in the ship's report.
 import { FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, getRoom } from "../game/ship.js";
 import { COMPARTMENTS, STATIONS, seaLevelAt, waterLevel } from "../game/systems.js";
+import { CREW_COLOURS } from "./people.js";
 
 const TOP = 11.2;
 
@@ -128,13 +129,15 @@ export function drawDiagram(canvas, state, viewerId, { detailed = false } = {}) 
     const r = (me ? (detailed ? 5 : 3.2) : 2.6) * px;
     ctx.beginPath();
     ctx.arc(player.x, player.y + r * 1.4, r, 0, Math.PI * 2);
-    ctx.fillStyle = me ? "#fff6dc" : "#c9a24f";
+    ctx.fillStyle = me ? "#fff6dc" : (CREW_COLOURS[player.colour ?? 0]?.tag ?? "#c9a24f");
+    if (player.away) ctx.globalAlpha = 0.4;
     ctx.fill();
     if (me) {
       ctx.strokeStyle = "#000";
       ctx.lineWidth = px;
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
 }
 

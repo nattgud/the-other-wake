@@ -18,6 +18,7 @@
           <div class="clock">
             <span id="clock-time">18:00</span>
             <span id="clock-watch">First dog watch</span>
+            <span id="crew-badge" hidden></span>
           </div>
           <div class="hud-buttons">
             <button id="zoom-out" class="icon-button" aria-label="Zoom out">−</button>
@@ -35,6 +36,8 @@
           </div>
         </button>
         <ol id="alerts" aria-live="polite"></ol>
+        <div id="name-tags" aria-hidden="true"></div>
+        <div id="net-banner" hidden></div>
         <div id="room-label" aria-live="polite"></div>
         <div id="subtitle" aria-live="polite"></div>
 
@@ -71,7 +74,19 @@
                 <option value="long">Long · about 2 hours</option>
               </select>
             </label>
-            <button class="menu-button" disabled>Co-op · coming soon</button>
+            <div class="menu-row">
+              <button id="host-button" class="menu-button">Host co-op</button>
+              <button id="join-open" class="menu-button">Join a ship</button>
+            </div>
+            <div id="join-panel" class="menu-sub" hidden>
+              <label class="menu-field"><span>Ship's code</span><input id="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" /></label>
+              <button id="join-button" class="menu-button main">Go aboard</button>
+            </div>
+            <label class="menu-field" id="name-field">
+              <span>Your name, for co-op</span>
+              <input id="name-input" maxlength="18" autocomplete="nickname" spellcheck="false" placeholder="Deckhand" />
+            </label>
+            <p id="coop-status" class="coop-status" aria-live="polite"></p>
           </div>
           <p class="note">Headphones recommended. Play in landscape on a phone.</p>
         </div>
@@ -85,6 +100,14 @@
             <label class="menu-field"><span>Master volume</span><input id="vol-master" type="range" min="0" max="1" step="0.05" /></label>
             <label class="menu-field"><span>Music</span><input id="vol-music" type="range" min="0" max="1" step="0.05" /></label>
             <label class="menu-field"><span>Effects</span><input id="vol-effects" type="range" min="0" max="1" step="0.05" /></label>
+            <div id="crew-panel" class="crew-panel">
+              <button id="invite-button" class="menu-button">Open the ship to crew</button>
+              <div id="invite-info" hidden>
+                <p class="invite-code">Ship's code <b id="invite-code"></b></p>
+                <p class="invite-how">Others open <span id="invite-link"></span> and choose <i>Join a ship</i>. Up to 8 aboard; they can come and go during the night.</p>
+              </div>
+              <ul id="crew-list"></ul>
+            </div>
             <button id="quit-button" class="menu-button">Save and leave the ship</button>
           </div>
         </div>

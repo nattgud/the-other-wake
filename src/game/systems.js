@@ -153,9 +153,18 @@ export function log(state, text, severity = 1) {
   state.events.push({ type: "incident", text, severity });
 }
 
+// More hands, more trouble: hazards scale with the crew so co-op is not a walkover.
+// Two or three can split up and cover the ship far better than one, so the curve is
+// steep at first; a big crew already gets in each other's way over timber and pumps.
+const CREW_LOAD = [1, 1, 3.05, 4.0, 4.05, 4.1, 4.2, 4.4, 4.6];
+
+export function crewSize(state) {
+  return Object.values(state.players).filter((player) => !player.away).length;
+}
+
 export function crewLoad(state) {
-  // More hands, more trouble: hazards scale with the crew so co-op is not a walkover.
-  return Math.max(1, Object.keys(state.players).length) ** 0.8;
+  const n = crewSize(state);
+  return CREW_LOAD[Math.min(n, CREW_LOAD.length - 1)] ?? 1;
 }
 
 export function beamFactor(heading) {
@@ -400,6 +409,8 @@ export function addBreach(state, compartmentId, rate, kind) {
   const room = rooms[Math.floor(random(state) * rooms.length)];
   const x0 = Math.max(room.x0, c.x0) + 0.8;
   const x1 = Math.min(room.x1, c.x1) - 0.8;
+  // A bigger crew can shore faster, so the sea comes in harder
+  rate *= crewLoad(state) ** 0.25;
   const breach = { id: s.nextId++, comp: c.id, room: room.id, x: x0 + random(state) * Math.max(0, x1 - x0), y: room.y, rate, patch: 0, kind };
   s.breaches.push(breach);
   return breach;

@@ -727,7 +727,7 @@ function direct(state, act, weather) {
     startEvent(state, chosen[0], weather);
   }
   const ringing = story.active.some((ev) => ev.type === "bell") ? 0.7 : 1;
-  story.nextAt = state.seconds + (ACTS[act].gap * (0.6 + random(state) * 0.8) * ringing) / Math.sqrt(crewLoad(state));
+  story.nextAt = state.seconds + (ACTS[act].gap * (0.6 + random(state) * 0.8) * ringing) / crewLoad(state) ** 0.7;
 }
 
 function stepReveal(state, weather) {

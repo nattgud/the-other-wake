@@ -2,22 +2,28 @@ import "./styles.css";
 import { loadAssets } from "./assets/assets.js";
 import { SoundSystem } from "./audio/audio.js";
 import { Renderer } from "./render/renderer.js";
-import { addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, stepVoyage } from "./game/sim.js";
+import { MAX_CREW, addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, poseOf, removeWatchkeeper, setAway, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
 import { actionsFor, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
 import { formatClock, phaseName, REVEAL_AT } from "./game/world.js";
 import { drawDiagram } from "./render/diagram.js";
+import { CREW_COLOURS } from "./render/people.js";
+import { CoopSession } from "./net/coop.js";
 
 const SAVE_KEY = "the-other-wake-voyage-v12";
 const SETTINGS_KEY = "the-other-wake-settings";
 const PLAYER_ID = "local";
+const GUEST_ID_KEY = "the-other-wake-guest-id";
+const HOST_KEY_KEY = "the-other-wake-host-key";
+const SNAPSHOT_RATE = 15;
+const INPUT_RATE = 20;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("scene");
 const renderer = new Renderer(canvas);
 const sound = new SoundSystem();
 
-const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, length: "standard", ...readJSON(SETTINGS_KEY) };
+const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, length: "standard", name: "", ...readJSON(SETTINGS_KEY) };
 renderer.setZoom(settings.zoom);
 for (const kind of ["master", "music", "effects"]) sound.volumes[kind] = settings[kind];
 $("length-select").value = settings.length;
@@ -28,6 +34,16 @@ addWatchkeeper(voyage, PLAYER_ID);
 voyage.players[PLAYER_ID].x = 31;
 voyage.players[PLAYER_ID].y = 2.6;
 let mode = "title"; // title | playing | paused | ended
+// Co-op: the host's browser runs the ship; guests walk on their own screens and send
+// what they do. A solo game is a host with nobody else aboard.
+let role = "solo"; // solo | host | guest
+let myId = PLAYER_ID;
+const remoteInputs = {};
+let outbox = [];
+let snapshotTimer = 0;
+let inputTimer = 0;
+const edges = { interact: false, lantern: false, choose: null };
+let invite = null;
 let lastFrame = performance.now();
 let lastSave = 0;
 let lastRoom = null;
@@ -57,7 +73,8 @@ $("pause-button").addEventListener("click", () => setPaused(true));
 $("resume-button").addEventListener("click", () => setPaused(false));
 $("quit-button").addEventListener("click", () => {
   saveVoyage();
-  location.reload();
+  coop.leave();
+  leaveToTitle();
 });
 for (const kind of ["master", "music", "effects"]) {
   const slider = $(`vol-${kind}`);
@@ -75,9 +92,15 @@ $("report-screen").addEventListener("click", (event) => {
   if (event.target.id === "report-screen") setReport(false);
 });
 $("end-new").addEventListener("click", () => {
-  localStorage.removeItem(SAVE_KEY);
-  location.reload();
+  if (role !== "guest") localStorage.removeItem(SAVE_KEY);
+  coop.leave();
+  leaveToTitle();
 });
+
+function leaveToTitle() {
+  sessionStorage.removeItem(HOST_KEY_KEY);
+  location.href = location.pathname;
+}
 
 function setReport(open) {
   reportOpen = open;
@@ -94,10 +117,13 @@ async function startVoyage(resume) {
     voyage = stored;
   } else {
     voyage = createVoyage({ length: settings.length });
-    addWatchkeeper(voyage, PLAYER_ID);
+    addWatchkeeper(voyage, PLAYER_ID, playerName());
     showSubtitle("Evening. The glass is falling and the swell is getting up from the west. Keep the watch until dawn.", 7);
   }
   voyage.events = [];
+  // Anyone left over from an earlier co-op night is ashore until they rejoin
+  for (const id of Object.keys(voyage.players)) if (id !== PLAYER_ID) setAway(voyage, id, true);
+  drainEvents(voyage);
   mode = voyage.outcome ? "ended" : "playing";
   if (voyage.outcome) showEnd();
   $("title-screen").hidden = true;
@@ -108,10 +134,14 @@ async function startVoyage(resume) {
 }
 
 function setPaused(paused) {
-  if (mode === "title") return;
+  if (mode === "title" || mode === "ended") return;
   mode = paused ? "paused" : "playing";
   $("pause-screen").hidden = !paused;
-  if (paused) saveVoyage();
+  $("pause-screen").querySelector("h2").textContent = role === "solo" ? "Paused" : "The watch goes on";
+  if (paused) {
+    saveVoyage();
+    updateCrewPanel();
+  }
   sound.play("ui");
 }
 
@@ -120,6 +150,262 @@ function zoomBy(factor) {
   settings.zoom = renderer.zoom;
   saveSettings();
 }
+
+// ───────────── co-op ─────────────
+const coop = new CoopSession({
+  onStatus: (text) => setCoopStatus(text),
+  onError: (text) => {
+    setCoopStatus(text, true);
+    if (role === "guest" && mode === "title") coop.leave();
+  },
+  // Host
+  onHosting(message) {
+    role = "host";
+    sessionStorage.setItem(HOST_KEY_KEY, message.hostKey);
+    const port = location.port ? `:${location.port}` : "";
+    const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+    const hosts = local && message.addresses?.length ? message.addresses.map((address) => `${address}${port}`) : [location.host];
+    invite = { code: message.code, links: hosts.map((host) => `${location.protocol}//${host}/?join=${message.code}`) };
+    for (const { playerId, name } of message.crew ?? []) welcomeAboard(playerId, name, true);
+    snapshotTimer = 0;
+    setCoopStatus("");
+    updateCrewPanel();
+    updateCrewBadge();
+  },
+  onJoined(playerId, name) {
+    welcomeAboard(playerId, name);
+  },
+  onLeft(playerId, name) {
+    setAway(voyage, playerId, true);
+    delete remoteInputs[playerId];
+    showSubtitle(`${name} has left the watch.`, 4);
+    updateCrewPanel();
+    updateCrewBadge();
+  },
+  onInput(playerId, data) {
+    const player = voyage.players[playerId];
+    if (!player || !data || typeof data !== "object") return;
+    const remote = (remoteInputs[playerId] ??= {});
+    remote.moveX = Number(data.moveX) || 0;
+    remote.moveY = Number(data.moveY) || 0;
+    remote.run = Boolean(data.run);
+    remote.act = Boolean(data.act);
+    remote.pose = data.pose && typeof data.pose === "object" ? data.pose : null;
+    if (data.interact) remote.interact = true;
+    if (data.lantern) remote.lantern = true;
+    if (typeof data.choose === "string") remote.choose = data.choose.slice(0, 48);
+  },
+  // Guest
+  onWelcome(message) {
+    role = "guest";
+    setCoopStatus(message.hostPresent ? "Aboard. Waiting for the ship…" : "The host is not here yet. Waiting…");
+  },
+  onState(data) {
+    if (role !== "guest" || !data?.v || !isValidVoyage(data.v)) return;
+    const mine = voyage.players[myId];
+    const pose = mine && mode !== "title" ? poseOf(mine) : null;
+    voyage = data.v;
+    voyage.events = [];
+    const me = voyage.players[myId];
+    if (!me) return;
+    if (pose) Object.assign(me, pose);
+    if (mode === "title") enterAsGuest();
+    for (const event of data.ev ?? []) playEvent(event);
+    setBanner(null);
+    updateCrewBadge();
+  },
+  onHostLost() {
+    setBanner("The host's connection has dropped. Waiting for them to come back…");
+  },
+  onHostBack() {
+    setBanner(null);
+  },
+  onClosed(reason) {
+    if (role !== "guest") return;
+    if (mode === "title") {
+      setCoopStatus(reason, true);
+      return;
+    }
+    showEnd({ type: "ashore", clock: voyage.clock, reason });
+  },
+});
+
+function welcomeAboard(playerId, name, quiet = false) {
+  const aboard = Object.values(voyage.players);
+  if (!voyage.players[playerId] && aboard.length >= MAX_CREW) {
+    // Make room by sending home whoever has been gone longest
+    const gone = aboard.filter((p) => p.away && p.id !== PLAYER_ID).sort((a, b) => (a.awaySince ?? 0) - (b.awaySince ?? 0))[0];
+    if (!gone) return coop.kick(playerId);
+    removeWatchkeeper(voyage, gone.id);
+  }
+  addWatchkeeper(voyage, playerId, name);
+  remoteInputs[playerId] = {};
+  if (!quiet) {
+    showSubtitle(`${name} has come aboard.`, 4);
+    sound.play("ui");
+  }
+  snapshotTimer = 0;
+  updateCrewPanel();
+  updateCrewBadge();
+}
+
+function enterAsGuest() {
+  mode = "playing";
+  $("title-screen").hidden = true;
+  $("hud").hidden = false;
+  $("quit-button").textContent = "Leave the ship";
+  $("invite-button").hidden = true;
+  lastRoom = null;
+  canvas.focus();
+  showSubtitle("You come up on deck. The watch is already under way.", 5);
+}
+
+function playerName() {
+  return ($("name-input").value || settings.name || "").trim().slice(0, 18) || "Deckhand";
+}
+
+function guestId() {
+  let id = sessionStorage.getItem(GUEST_ID_KEY);
+  if (!id) {
+    id = `g-${Math.random().toString(36).slice(2, 12)}`;
+    sessionStorage.setItem(GUEST_ID_KEY, id);
+  }
+  return id;
+}
+
+function setCoopStatus(text, bad = false) {
+  const element = $("coop-status");
+  element.textContent = text ?? "";
+  element.classList.toggle("bad", bad);
+}
+
+function setBanner(text) {
+  const banner = $("net-banner");
+  banner.hidden = !text;
+  if (text) banner.textContent = text;
+}
+
+function updateCrewBadge() {
+  const badge = $("crew-badge");
+  const aboard = Object.values(voyage.players).filter((p) => !p.away).length;
+  badge.hidden = role === "solo";
+  if (role === "host") badge.textContent = `Ship's code ${invite?.code ?? "…"} · ${aboard} aboard`;
+  if (role === "guest") badge.textContent = `${coop.code} · ${aboard} aboard`;
+}
+
+function updateCrewPanel() {
+  $("invite-button").hidden = role !== "solo" || mode === "title";
+  $("invite-info").hidden = role !== "host" || !invite;
+  if (invite) {
+    $("invite-code").textContent = invite.code;
+    $("invite-link").textContent = invite.links.join("  or  ");
+  }
+  const list = $("crew-list");
+  const crew = Object.values(voyage.players);
+  list.hidden = role === "solo";
+  list.replaceChildren(...crew.map((player) => {
+    const item = document.createElement("li");
+    item.className = player.away ? "away" : "";
+    const dot = document.createElement("i");
+    dot.style.background = CREW_COLOURS[player.colour ?? 0]?.tag;
+    const label = document.createElement("span");
+    label.textContent = `${player.name}${player.id === myId ? " (you)" : ""}${player.away ? " · gone below" : ""}`;
+    item.append(dot, label);
+    return item;
+  }));
+}
+
+const tags = new Map();
+function updateNameTags() {
+  const container = $("name-tags");
+  const show = role !== "solo";
+  for (const [id, tag] of tags) {
+    if (!show || !voyage.players[id] || id === myId) {
+      tag.remove();
+      tags.delete(id);
+    }
+  }
+  if (!show) return;
+  for (const player of Object.values(voyage.players)) {
+    if (player.id === myId) continue;
+    const shown = renderer.displayed(player.id);
+    const point = shown && renderer.screenOf(shown.x, shown.y + 2.2);
+    let tag = tags.get(player.id);
+    if (!tag) {
+      tag = document.createElement("span");
+      container.append(tag);
+      tags.set(player.id, tag);
+    }
+    if (!point) {
+      tag.hidden = true;
+      continue;
+    }
+    tag.hidden = false;
+    tag.textContent = player.name;
+    tag.style.color = CREW_COLOURS[player.colour ?? 0]?.tag;
+    tag.classList.toggle("away", Boolean(player.away));
+    tag.style.left = `${point.x}px`;
+    tag.style.top = `${point.y}px`;
+  }
+}
+
+$("name-input").value = settings.name;
+$("name-input").addEventListener("change", () => {
+  settings.name = $("name-input").value.trim().slice(0, 18);
+  saveSettings();
+});
+$("host-button").addEventListener("click", async () => {
+  await startVoyage(false);
+  coop.host();
+});
+$("invite-button").addEventListener("click", () => {
+  coop.host(sessionStorage.getItem(HOST_KEY_KEY));
+  $("invite-button").hidden = true;
+  setCoopStatus("");
+});
+$("join-open").addEventListener("click", () => {
+  $("join-panel").hidden = false;
+  $("code-input").focus();
+});
+$("join-button").addEventListener("click", () => joinShip());
+$("code-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") joinShip();
+});
+
+async function joinShip() {
+  const code = $("code-input").value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4}$/.test(code)) {
+    setCoopStatus("The ship's code is four letters, like KXRT.", true);
+    return;
+  }
+  settings.name = playerName();
+  saveSettings();
+  await sound.start();
+  sound.play("ui");
+  myId = guestId();
+  coop.joinVoyage(code, myId, playerName());
+}
+
+// A link with ?join=CODE goes straight to the join panel
+const joinParam = new URLSearchParams(location.search).get("join");
+if (joinParam) {
+  $("join-panel").hidden = false;
+  $("code-input").value = joinParam.toUpperCase().slice(0, 4);
+}
+
+// A host whose tab is hidden (no animation frames) still has to keep the ship going
+setInterval(() => {
+  if (role !== "host" || mode === "title") return;
+  const now = performance.now();
+  if (now - lastFrame < 300) return;
+  let behind = Math.min(2, (now - lastFrame) / 1000);
+  lastFrame = now;
+  while (behind > 0.001) {
+    const step = Math.min(0.1, behind);
+    stepHost(step);
+    behind -= step;
+  }
+}, 250);
 
 // ───────────── keyboard ─────────────
 const KEY_MAP = {
@@ -274,7 +560,7 @@ function showSubtitle(text, seconds = 5) {
 }
 
 function updateHud(dt) {
-  const player = voyage.players[PLAYER_ID];
+  const player = voyage.players[myId];
   $("clock-time").textContent = formatClock(voyage.clock);
   $("clock-watch").textContent = phaseName(voyage.clock);
 
@@ -297,8 +583,8 @@ function updateHud(dt) {
     updateStatus();
     if (reportOpen) updateReport();
   }
-  drawDiagram($("ship-diagram"), voyage, PLAYER_ID);
-  if (reportOpen) drawDiagram($("report-diagram"), voyage, PLAYER_ID, { detailed: true });
+  drawDiagram($("ship-diagram"), voyage, myId);
+  if (reportOpen) drawDiagram($("report-diagram"), voyage, myId, { detailed: true });
 
   const lanternNear = !player.carrying && nearbyLantern(voyage, player) >= 0;
   $("lantern-label").textContent = player.carrying ? "Hang lantern" : lanternNear ? "Take lantern" : "No lantern";
@@ -381,12 +667,12 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-const END_TITLES = { sunk: "She Foundered", burnt: "Lost to Fire", survived: "Dawn" };
+const END_TITLES = { sunk: "She Foundered", burnt: "Lost to Fire", survived: "Dawn", ashore: "Ashore" };
 let endShown = false;
-function showEnd() {
+function showEnd(override = null) {
   if (endShown) return;
   endShown = true;
-  const outcome = voyage.outcome;
+  const outcome = override ?? voyage.outcome;
   $("end-time").textContent = `${formatClock(outcome.clock)} · S.S. Merrow`;
   $("end-title").textContent = END_TITLES[outcome.type] ?? "The End";
   $("end-reason").textContent = outcome.reason;
@@ -395,7 +681,7 @@ function showEnd() {
   $("end-screen").hidden = false;
   $("hud").hidden = true;
   setReport(false);
-  localStorage.removeItem(SAVE_KEY);
+  if (role !== "guest") localStorage.removeItem(SAVE_KEY);
 }
 
 function readInput() {
@@ -414,11 +700,13 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  if (mode === "playing" || mode === "ended") {
+  const live = mode === "playing" || mode === "ended" || (mode === "paused" && role !== "solo");
+  if (live && voyage.players[myId]) {
     readInput();
-    stepVoyage(voyage, dt, { [PLAYER_ID]: input }, { timeWarp: keys.has("warp") ? 25 : 1 });
-    handleEvents();
+    if (role === "guest") stepGuest(dt);
+    else stepHost(dt);
     updateHud(dt);
+    updateNameTags();
     if (voyage.outcome) {
       mode = "ended";
       const delay = voyage.outcome.type === "sunk" ? 9 : voyage.outcome.type === "survived" ? 7 : 3;
@@ -435,33 +723,82 @@ function frame(now) {
   }
 
   const conditions = getConditions(voyage);
-  renderer.render(voyage, conditions, PLAYER_ID, mode === "paused" ? 0 : dt);
+  renderer.render(voyage, conditions, myId, mode === "paused" && role === "solo" ? 0 : dt);
   updateSound(conditions, dt);
   requestAnimationFrame(frame);
 }
 
-function handleEvents() {
-  for (const event of drainEvents(voyage)) {
-    if (event.type === "look" && event.player === PLAYER_ID) showSubtitle(event.text);
-    if (event.type === "sound") {
-      sound.play(event.name);
-      if (event.name === "whistle") renderer.whistleUntil = voyage.seconds + 3;
-    }
-    if (event.type === "lightning") sound.play("thunder", { delay: event.distance * 5, distance: event.distance, volume: 1 });
-    if (event.type === "incident") {
-      if (event.severity >= 1) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
-      if (event.severity >= 3) sound.play("alarm");
-    }
-    if (event.type === "sea") {
-      renderer.shake = Math.max(renderer.shake, 0.15 + event.severity * 0.05 + event.beam * 0.3);
-      sound.play("wave-hit", { volume: Math.min(1.4, 0.4 + event.severity * 0.15) });
-    }
+function stepHost(dt) {
+  const own = mode === "paused" ? {} : input;
+  const inputs = { [PLAYER_ID]: own };
+  for (const [id, remote] of Object.entries(remoteInputs)) if (voyage.players[id]) inputs[id] = remote;
+  stepVoyage(voyage, dt, inputs, { timeWarp: keys.has("warp") ? 25 : 1 });
+  const events = drainEvents(voyage);
+  for (const event of events) playEvent(event);
+  if (role !== "host") return;
+  outbox.push(...events);
+  snapshotTimer -= dt;
+  if (snapshotTimer <= 0) {
+    snapshotTimer = 1 / SNAPSHOT_RATE;
+    coop.sendState({ v: { ...voyage, events: [] }, ev: outbox });
+    outbox = [];
+  }
+}
+
+// A guest moves their own watchkeeper at once and sends everything else to the host.
+function stepGuest(dt) {
+  const own = mode === "paused" ? {} : { moveX: input.moveX, moveY: input.moveY, run: input.run };
+  stepVoyage(voyage, dt, { [myId]: own }, { predict: true });
+  drainEvents(voyage);
+  let pressed = false;
+  if (input.interact) edges.interact = pressed = true;
+  if (input.lantern) edges.lantern = pressed = true;
+  if (input.choose) {
+    edges.choose = input.choose;
+    pressed = true;
+  }
+  input.interact = false;
+  input.lantern = false;
+  input.choose = null;
+  inputTimer -= dt;
+  if (inputTimer > 0 && !pressed) return;
+  inputTimer = 1 / INPUT_RATE;
+  const me = voyage.players[myId];
+  coop.sendInput({
+    moveX: own.moveX ?? 0,
+    moveY: own.moveY ?? 0,
+    run: Boolean(own.run),
+    act: mode !== "paused" && input.act,
+    pose: poseOf(me),
+    interact: edges.interact,
+    lantern: edges.lantern,
+    choose: edges.choose,
+  });
+  edges.interact = false;
+  edges.lantern = false;
+  edges.choose = null;
+}
+
+function playEvent(event) {
+  if (event.type === "look" && event.player === myId) showSubtitle(event.text);
+  if (event.type === "sound") {
+    sound.play(event.name);
+    if (event.name === "whistle") renderer.whistleUntil = voyage.seconds + 3;
+  }
+  if (event.type === "lightning") sound.play("thunder", { delay: event.distance * 5, distance: event.distance, volume: 1 });
+  if (event.type === "incident") {
+    if (event.severity >= 1) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
+    if (event.severity >= 3) sound.play("alarm");
+  }
+  if (event.type === "sea") {
+    renderer.shake = Math.max(renderer.shake, 0.15 + event.severity * 0.05 + event.beam * 0.3);
+    sound.play("wave-hit", { volume: Math.min(1.4, 0.4 + event.severity * 0.15) });
   }
 }
 
 function updateSound(conditions, dt) {
-  if (!sound.ctx) return;
-  const player = voyage.players[PLAYER_ID];
+  const player = voyage.players[myId] ?? Object.values(voyage.players)[0];
+  if (!sound.ctx || !player) return;
   const room = getRoom(player.room);
   sound.update({
     outdoors: Boolean(room?.open && !room?.sheltered) && player.mode === "walk",
@@ -487,7 +824,7 @@ function updateSound(conditions, dt) {
 }
 
 function saveVoyage() {
-  if (mode === "title" || voyage.outcome) return;
+  if (mode === "title" || voyage.outcome || role === "guest") return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ ...voyage, events: [] }));
   } catch (error) {
@@ -513,12 +850,12 @@ function readJSON(key) {
 
 addEventListener("pagehide", saveVoyage);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && mode === "playing") setPaused(true);
+  if (document.hidden && mode === "playing" && role === "solo") setPaused(true);
 });
 
 if (import.meta.env.DEV) {
   // Debug handle for testing in the browser console: __game.voyage.clock = 300 jumps to 23:00.
-  window.__game = { get voyage() { return voyage; }, renderer, sound };
+  window.__game = { get voyage() { return voyage; }, get role() { return role; }, remoteInputs, renderer, sound, get coop() { return coop; } };
 }
 
 loadAssets().finally(() => requestAnimationFrame(frame));

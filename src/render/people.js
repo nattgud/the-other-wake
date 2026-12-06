@@ -3,6 +3,20 @@ import { customImage } from "../assets/assets.js";
 
 const TAU = Math.PI * 2;
 
+// Oilskins, one colour per watchkeeper so the crew can tell each other apart:
+// the classic yellow first, then colours that still read in lantern light.
+export const CREW_COLOURS = [
+  { name: "Yellow", coat: "#8c7c2c", dark: "#6d6224", arm: "#7a6c28", hat: "#7a6a22", tag: "#e0c860" },
+  { name: "Red", coat: "#8a3a2a", dark: "#682a1e", arm: "#783224", hat: "#702e22", tag: "#e88a70" },
+  { name: "Blue", coat: "#34507a", dark: "#263c5c", arm: "#2e466a", hat: "#2a4062", tag: "#8ab0e8" },
+  { name: "Green", coat: "#3f6a3a", dark: "#2e502a", arm: "#375c32", hat: "#33562e", tag: "#94d08a" },
+  { name: "White", coat: "#a8a496", dark: "#827e72", arm: "#969284", hat: "#8e8a7c", tag: "#f2eee0" },
+  { name: "Orange", coat: "#a0581e", dark: "#7a4216", arm: "#8c4c1a", hat: "#844818", tag: "#f0a860" },
+  { name: "Black", coat: "#2c2c30", dark: "#1c1c20", arm: "#26262a", hat: "#222226", tag: "#b8b8c4" },
+  { name: "Purple", coat: "#5e3a6e", dark: "#462a54", arm: "#523262", hat: "#4c2e5a", tag: "#c89ae0" },
+];
+const coatOf = (player) => CREW_COLOURS[player.colour ?? 0] ?? CREW_COLOURS[0];
+
 export function drawLantern(ctx, x, y, time, lit, swing = 0) {
   ctx.save();
   ctx.translate(x, y);
@@ -60,6 +74,7 @@ export function drawLantern(ctx, x, y, time, lit, swing = 0) {
 
 // player: { x, y, facing, mode, stride, carrying, climbKind, moving, running, id }
 export function drawWatchkeeper(ctx, player, time) {
+  const c = coatOf(player);
   const custom = customImage("player");
   if (custom) return drawSprite(ctx, player, custom, time);
 
@@ -84,7 +99,7 @@ export function drawWatchkeeper(ctx, player, time) {
   const lean = player.running ? 0.08 : moving ? 0.03 : 0;
 
   // Back arm (no lantern)
-  drawLimb(ctx, -0.02 + lean, shoulderY - 0.04, -legSwing * 0.8, 0.58, 0.075, "#6d6224", "#c9a888");
+  drawLimb(ctx, -0.02 + lean, shoulderY - 0.04, -legSwing * 0.8, 0.58, 0.075, c.dark, "#c9a888");
   // Back leg
   drawLeg(ctx, 0, hipY, -legSwing, moving ? Math.max(0, -Math.cos(phase)) * 0.25 : 0, "#1e2430");
   // Coat body
@@ -94,7 +109,7 @@ export function drawWatchkeeper(ctx, player, time) {
   ctx.lineTo(0.2, hipY - 0.32);
   ctx.lineTo(-0.2, hipY - 0.3);
   ctx.closePath();
-  ctx.fillStyle = "#8c7c2c";
+  ctx.fillStyle = c.coat;
   ctx.fill();
   ctx.fillStyle = "rgba(0,0,0,0.18)";
   ctx.fillRect(-0.2, hipY - 0.3, 0.4, 0.05);
@@ -112,7 +127,7 @@ export function drawWatchkeeper(ctx, player, time) {
   ctx.fillRect(headX - 0.1, headY - 0.03, 0.06, 0.08); // ear/hair shadow
   ctx.fillStyle = "#3a2a22";
   ctx.fillRect(headX + 0.05, headY + 0.02, 0.02, 0.02); // eye
-  ctx.fillStyle = "#7a6a22";
+  ctx.fillStyle = c.hat;
   ctx.beginPath();
   ctx.moveTo(headX - 0.26, headY + 0.02);
   ctx.quadraticCurveTo(headX - 0.1, headY + 0.1, headX + 0.16, headY + 0.08);
@@ -121,12 +136,12 @@ export function drawWatchkeeper(ctx, player, time) {
   ctx.closePath();
   ctx.fill();
   // Collar
-  ctx.fillStyle = "#6d6224";
+  ctx.fillStyle = c.dark;
   ctx.fillRect(-0.1 + lean, shoulderY - 0.03, 0.2, 0.07);
 
   // Front arm, carrying the lantern forward and low
   const armAngle = player.carrying ? 0.35 + (moving ? Math.sin(phase) * 0.08 : 0) : legSwing * 0.8;
-  const hand = drawLimb(ctx, 0.03 + lean, shoulderY - 0.05, armAngle, 0.58, 0.08, "#7a6c28", "#c9a888");
+  const hand = drawLimb(ctx, 0.03 + lean, shoulderY - 0.05, armAngle, 0.58, 0.08, c.arm, "#c9a888");
   if (player.carrying) {
     const swing = -armAngle * 0.4 + Math.sin(time * 2.3) * 0.05 + (moving ? Math.sin(phase * 2) * 0.12 : 0);
     drawLantern(ctx, hand.x, hand.y, time, true, swing);
@@ -177,6 +192,7 @@ function drawLeg(ctx, x, hipY, angle, lift, colour) {
 
 function drawClimber(ctx, phase, player, time) {
   // Seen from behind, on the rungs
+  const c = coatOf(player);
   const a = Math.sin(phase * 1.4);
   const hipY = 0.92;
   ctx.strokeStyle = "#262d3a";
@@ -189,7 +205,7 @@ function drawClimber(ctx, phase, player, time) {
     ctx.lineTo(side * 0.1, 0.06 + Math.max(0, offset) * 0.25);
     ctx.stroke();
   }
-  ctx.fillStyle = "#8c7c2c";
+  ctx.fillStyle = c.coat;
   ctx.beginPath();
   ctx.moveTo(-0.18, 1.48);
   ctx.lineTo(0.18, 1.48);
@@ -197,7 +213,7 @@ function drawClimber(ctx, phase, player, time) {
   ctx.lineTo(-0.2, 0.62);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = "#7a6c28";
+  ctx.strokeStyle = c.arm;
   ctx.lineWidth = 0.08;
   for (const [side, offset] of [[-1, -a], [1, a]]) {
     ctx.beginPath();
@@ -206,7 +222,7 @@ function drawClimber(ctx, phase, player, time) {
     ctx.stroke();
   }
   // Back of the sou'wester
-  ctx.fillStyle = "#7a6a22";
+  ctx.fillStyle = c.hat;
   ctx.beginPath();
   ctx.ellipse(0, 1.68, 0.17, 0.13, 0, 0, TAU);
   ctx.fill();

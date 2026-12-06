@@ -6,10 +6,8 @@ The game is being rebuilt in four rounds:
 
 1. **Ship, graphics and controls** — done
 2. **Ship systems and readable damage** — done: boilers, steam, pumps, electricity, flooding per compartment, fires; the ship can sink or burn
-3. **Events and the monster** — done (this version): a story director with 19 kinds of weather and unexplained "accidents" across four acts, glimpses that never quite show it, and the dawn reveal
-4. Drop-in co-op for up to 8 players, balanced so more hands do not make the night easier
-
-Co-op from the earlier version has been removed for now and returns in round 4.
+3. **Events and the monster** — done: a story director with 19 kinds of weather and unexplained "accidents" across four acts, glimpses that never quite show it, and the dawn reveal
+4. **Drop-in co-op for up to 8 players** — done (this version), balanced so more hands do not make the night easier
 
 ## Play locally
 
@@ -21,6 +19,22 @@ npm run dev
 ```
 
 Open the Vite URL shown in the terminal. Choose a voyage length (45, 90 or 120 real minutes for the whole night) and begin.
+
+## Co-op
+
+Up to eight watchkeepers can share the night, joining and leaving whenever they like. One player's browser runs the ship (the host); the others join it with a four-letter code. No account or outside service is needed — the co-op relay is built into the game's own server.
+
+1. On the computer that runs the game, start it with `npm run dev` (or `npm run build` then `npm run server`, see below).
+2. The host chooses **Host co-op** on the title screen — or, in a solo night already under way, opens the pause menu and chooses **Open the ship to crew**.
+3. The pause menu shows the ship's code and the address friends should open, such as `http://192.168.1.20:5173/?join=KXRT`. On the same Wi-Fi, they open that address, type a name and choose **Go aboard**. (On Windows, allow Node.js through the firewall the first time it asks, or others cannot reach you.)
+
+Each watchkeeper has their own oilskin colour and name above their head; all are shown on the ship diagram. In co-op the night does not stop when someone opens the pause menu. Someone whose connection drops is shown as gone below; their lantern stays hanging where they stood, and if they come back with the same browser tab they return to the same watchkeeper. If the host drops, guests wait up to two minutes for them to come back. Only the host's game is saved.
+
+**Balance.** More hands bring more trouble: with every watchkeeper aboard, events come sooner, things break more often and leaks come in harder. The curve is steepest for the second and third player, who can split up and cover the ship far better than one. Playtests with simple scripted crews survive about as often with two, four or eight aboard as one diligent player does alone.
+
+### Playing over the internet
+
+`npm run server` serves the built game and the relay on one port (8787, or `PORT`). To play with people outside your network, put it behind an HTTPS reverse proxy (or a tunnel) and share that address; the relay uses the same address over `wss://`. Anyone with the code can join a ship that is under way, so share it only with your crew.
 
 ## Controls
 
@@ -72,11 +86,12 @@ Everything is drawn and synthesised procedurally, and every piece can be replace
 - `src/game/` — ship layout (`ship.js`), time, weather and sea (`world.js`), the host-authoritative simulation (`sim.js`), ship systems, damage and the ship's report (`systems.js`), and the night's events and the dawn (`story.js`)
 - `src/render/` — Canvas2D scene layers composited by a WebGL2 lighting shader; the thing in the sea is drawn in `leviathan.js`
 - `src/audio/` — Web Audio ambience and effects, with custom-file overrides
+- `src/net/` — the co-op connection; `server/` — the relay and a small static server for the built game
 - `src/assets/` — loader for the custom asset manifest
 
 ## Install and offline use
 
-Serve the built client over `localhost` or HTTPS, then use the browser's install option. Files already visited are cached for offline play.
+Serve the built client over `localhost` or HTTPS, then use the browser's install option. Files already visited are cached for offline solo play; co-op needs the server.
 
 ## Checks
 

@@ -107,6 +107,7 @@ export class Renderer {
     const d = -ppm * cos;
     const worldMatrix = new DOMMatrix([a, b, c, d, width / 2 - (a * this.focus.x + c * this.focus.y), height / 2 - (b * this.focus.x + d * this.focus.y)]);
     const shipMatrix = worldMatrix.multiply(shipToWorld);
+    this.shipMatrix = shipMatrix;
     const bgScale = this.layers.bg.canvas.width / width;
     const maskScale = this.layers.mask.canvas.width / width;
     const view = {
@@ -125,7 +126,7 @@ export class Renderer {
     view.horizonScreenY = worldMatrix.transformPoint(new DOMPoint(this.focus.x, 0.9)).y;
 
     this.updateEffects(state, conditions, shipToWorld, realDt);
-    const players = this.displayPlayers(state, realDt);
+    const players = this.displayPlayers(state, realDt, me?.id);
     const fx = {
       players,
       spray: this.spray,
@@ -167,6 +168,19 @@ export class Renderer {
     });
   }
 
+  // Where a point on the ship is on screen, in CSS pixels (for name tags)
+  screenOf(x, y) {
+    if (!this.shipMatrix) return null;
+    const point = this.shipMatrix.transformPoint(new DOMPoint(x, y));
+    const dpr = this.size.dpr;
+    return { x: point.x / dpr, y: point.y / dpr };
+  }
+
+  // Smoothed position of a watchkeeper as last drawn
+  displayed(id) {
+    return this.display.get(id)?.view ?? null;
+  }
+
   renderFallback(conditions) {
     const ctx = this.fallbackCtx;
     const { width, height } = this.size;
@@ -177,8 +191,9 @@ export class Renderer {
     ctx.fillRect(0, 0, width, height);
   }
 
-  displayPlayers(state, dt) {
+  displayPlayers(state, dt, viewerId) {
     const result = [];
+    for (const id of this.display.keys()) if (!state.players[id]) this.display.delete(id);
     for (const player of Object.values(state.players)) {
       let display = this.display.get(player.id);
       if (!display) {
@@ -186,7 +201,8 @@ export class Renderer {
         this.display.set(player.id, display);
       }
       const jump = Math.hypot(player.x - display.x, player.y - display.y);
-      const blend = jump > 3 ? 1 : 1 - Math.exp(-dt * 25);
+      // Others arrive over the network in steps; ease them along more softly
+      const blend = jump > 3 ? 1 : 1 - Math.exp(-dt * (player.id === viewerId ? 25 : 11));
       const prevX = display.x;
       const prevY = display.y;
       display.x += (player.x - display.x) * blend;
@@ -205,6 +221,9 @@ export class Renderer {
         moving: speed > 0.15,
         running: speed > 2.1,
         lanternWorld: display.view?.lanternWorld,
+        colour: player.colour ?? 0,
+        name: player.name,
+        away: Boolean(player.away),
       };
       result.push(display.view);
     }
