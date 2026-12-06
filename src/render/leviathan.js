@@ -5,6 +5,7 @@ import { hash } from "../game/world.js";
 import { KEEL_Y } from "../game/ship.js";
 import { revealEye, revealRise } from "../game/story.js";
 import { FINALE_SECONDS, finaleTime } from "../game/combat.js";
+import { soundingDepth } from "../game/systems.js";
 
 const TAU = Math.PI * 2;
 export const BEAST_X = 430; // world metres ahead of the ship's midships origin
@@ -370,9 +371,35 @@ export function drawLeviathan(ctx, view, state, conditions, fx = {}) {
 
 // The body of whatever passes under the keel: where its back is, in world coordinates.
 // A close pass (the scrape) drags its back right along her bottom plating.
+// Whatever the echo sounder finds is really there: look out of a porthole and it is under
+// her, a back in the dark at the depth the dial shows, keeping pace with her.
+const sounded = { fade: 0, at: 0, depth: 6 };
+function soundedBody(state) {
+  const now = performance.now() / 1000;
+  const dt = Math.min(0.1, Math.max(0, now - sounded.at));
+  sounded.at = now;
+  const depth = state.story?.glimpse?.kind === "pass" ? null : soundingDepth(state);
+  // The lights event sounds far too deep to see: it has its own lights below
+  const here = depth !== null && depth < 60;
+  if (here) sounded.depth += (depth - sounded.depth) * Math.min(1, dt * 2);
+  sounded.fade += ((here ? 1 : 0) - sounded.fade) * Math.min(1, dt * 0.8);
+  if (sounded.fade < 0.02) return null;
+  const fade = sounded.fade;
+  const t = state.seconds;
+  const cx = 48 + Math.sin(t * 0.03) * 40;
+  // Fathoms to metres, squeezed so the deeper readings still sit where a porthole can see
+  const top = KEEL_Y - 0.3 - Math.min(sounded.depth * 1.83, 22) * 0.45;
+  const back = (u) => top - (1 - Math.sqrt(Math.max(0, 1 - u * u))) * 18 + Math.abs(Math.sin(u * 17 + 0.4)) * 0.9 + Math.sin(u * 5 + t * 0.05) * 0.6;
+  const backAt = (x) => {
+    const u = (x - cx) / 260;
+    return Math.abs(u) >= 1 ? -Infinity : back(u);
+  };
+  return { p: 0.5, fade, cx, top, back, backAt, pore: 3.5, sheen: 0.7 };
+}
+
 function shadowBody(state) {
   const glimpse = state.story?.glimpse;
-  if (!glimpse || glimpse.kind !== "shadow") return null;
+  if (!glimpse || glimpse.kind !== "shadow") return soundedBody(state);
   const p = (state.seconds - glimpse.from) / (glimpse.until - glimpse.from);
   const fade = Math.min(1, p * 5, (1 - p) * 5);
   if (fade <= 0) return null;
@@ -424,6 +451,7 @@ export function drawShadowBelow(ctx, state, emissive = false) {
   const body = shadowBody(state);
   if (!body) return;
   const { fade, cx, top, back } = body;
+  const pore = body.pore ?? 1;
   ctx.save();
   if (!emissive) {
     // No edge to it: a darkness in the dark, thickening as it goes down
@@ -438,8 +466,8 @@ export function drawShadowBelow(ctx, state, emissive = false) {
     ctx.filter = "blur(2px)";
   }
   // A faint cold sheen along its back, and pale pores that open and close
-  ctx.strokeStyle = emissive ? `rgba(0, 70, 0, ${fade})` : `rgba(120, 170, 165, ${0.3 * fade})`;
-  ctx.lineWidth = 0.08;
+  ctx.strokeStyle = emissive ? `rgba(0, 70, 0, ${fade})` : `rgba(120, 170, 165, ${(body.sheen ?? 0.3) * fade})`;
+  ctx.lineWidth = 0.08 * Math.sqrt(pore);
   ctx.beginPath();
   for (let i = 0; i <= 160; i += 1) {
     const u = -1 + i / 80;
@@ -453,7 +481,7 @@ export function drawShadowBelow(ctx, state, emissive = false) {
     if (open < 0.3) continue;
     ctx.fillStyle = emissive ? `rgba(0, 200, 0, ${fade * open})` : `rgba(180, 225, 210, ${fade * open})`;
     ctx.beginPath();
-    ctx.ellipse(cx + u * 260, back(u) - 0.5 - hash(213, i) * 2.5, 0.12, 0.05 + open * 0.05, 0, 0, TAU);
+    ctx.ellipse(cx + u * 260, back(u) - 0.5 - hash(213, i) * 2.5, 0.12 * pore, (0.05 + open * 0.05) * pore, 0, 0, TAU);
     ctx.fill();
   }
   ctx.restore();

@@ -1056,6 +1056,9 @@ export function soundingDepth(state) {
     else if (ev.type === "lights") d = 160 + Math.sin(t * 0.2) * 30;
     if (d !== null && (depth === null || d < depth)) depth = d;
   }
+  // And whatever can be seen going by under her, the sounder finds too
+  const g = story.glimpse;
+  if (g && (g.kind === "shadow" || g.kind === "pass") && t >= g.from && t <= g.until) depth = Math.min(depth ?? Infinity, g.close ? 2 : 5);
   return depth;
 }
 
