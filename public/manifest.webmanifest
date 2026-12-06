@@ -1,0 +1,17 @@
+{
+  "name": "The Other Wake",
+  "short_name": "Other Wake",
+  "description": "A quiet ship, a long night, and something moving beneath the water.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08131d",
+  "theme_color": "#08131d",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
