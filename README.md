@@ -35,7 +35,7 @@ Open the Vite URL shown in the terminal. Choose a voyage length (45, 90 or 120 r
 | Zoom | + / − or mouse wheel | Pinch |
 | Pause | Esc or P | Pause button |
 
-The ship pitches and heaves with the sea: walking uphill is slower, and you drift when you stand still in heavy weather. Each watchkeeper carries one lantern; hang it to leave light behind, but you must come back for it.
+The ship pitches and heaves with the sea: walking uphill is slower, and you drift when you stand still in heavy weather. At night the ship is dark: the electric bulbs are only weak points to steer by, and you see a little way around yourself and wherever a lantern is. Each watchkeeper carries one lantern; hang it to leave light behind, but you must come back for it.
 
 ## The ship
 

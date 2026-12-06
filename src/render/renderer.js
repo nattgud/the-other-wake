@@ -139,11 +139,14 @@ export class Renderer {
 
     if (!this.compositor) return this.renderFallback(conditions);
 
-    const lights = this.collectLights(state, conditions, shipMatrix, ppm, players, view);
+    const lights = this.collectLights(state, conditions, shipMatrix, ppm, players, view, me);
     const inverse = shipMatrix.inverse();
     const { sky, weather } = conditions;
-    const ambient = sky.ambient;
-    const indoor = [0.018 + ambient[0] * 0.06, 0.018 + ambient[1] * 0.06, 0.024 + ambient[2] * 0.06];
+    // At night the deck is near black: you see the ship against the sky, and only
+    // what a light falls on. Indoors there is no light at all but what you bring.
+    const night = sky.darkness;
+    const ambient = sky.ambient.map((v) => v * (1 - night * 0.55));
+    const indoor = sky.ambient.map((v, i) => (0.004 + v * 0.05) * (1 - night * 0.6) + (i === 2 ? 0.002 : 0));
     this.compositor.render({
       background: this.layers.bg.canvas,
       foreground: this.layers.fg.canvas,
@@ -253,7 +256,7 @@ export class Renderer {
     return hash(index * 31 + 7, Math.floor(state.seconds * 9)) > storm * 0.012 + brownout * 0.35;
   }
 
-  collectLights(state, conditions, shipMatrix, ppm, players, view) {
+  collectLights(state, conditions, shipMatrix, ppm, players, view, me) {
     const candidates = [];
     const t = state.seconds;
     const push = (x, y, radius, intensity, colour, clip, halo, priority = 0) => {
@@ -265,6 +268,12 @@ export class Renderer {
     };
     const flicker = (seed) => 0.9 + Math.sin(t * 11 + seed) * 0.04 + Math.sin(t * 23.7 + seed * 3) * 0.03 + (hash(seed, Math.floor(t * 14)) - 0.5) * 0.06;
 
+    // Your own eyes, adjusted to the dark: a little way around you, never further
+    if (me) {
+      const x = me.x;
+      const y = me.y + 1.1;
+      push(x, y, 3.2, 0.6, [0.78, 0.76, 0.72], clipAt(x, me.y + 0.3), 0.05, 2);
+    }
     for (const player of players) {
       if (!player.carrying || !player.lanternWorld) continue;
       const { x, y } = player.lanternWorld;
@@ -281,8 +290,9 @@ export class Renderer {
       const room = getRoom(lamp.room);
       const x = lamp.drawX ?? lamp.x;
       const y = lamp.drawY ?? lamp.y;
-      if (lamp.deck) push(lamp.x + 0.45, lamp.y + 0.15, 12, 1.3, WARM_BULB, [room.x0 - 3, room.y - 0.25, room.x1 + 3, room.y + 30], 0.5, 0.3);
-      else push(x, y, 4.6 * lamp.strength + 0.6, 0.95 * lamp.strength, lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.25);
+      // Weak, yellowed bulbs: a point to steer by, not light to work by
+      if (lamp.deck) push(lamp.x + 0.45, lamp.y + 0.15, 2.4, 0.45, WARM_BULB, [room.x0 - 3, room.y - 0.25, room.x1 + 3, room.y + 30], 0.45, 0.3);
+      else push(x, y, 1.1 + lamp.strength * 0.5, 0.32 * lamp.strength, lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.2);
     }
     const fuel = state.systems.furnaces.reduce((sum, f) => sum + Math.min(1, f * 1.6), 0) / 3;
     const furnace = (0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 15.3) * 0.06) * fuel;
