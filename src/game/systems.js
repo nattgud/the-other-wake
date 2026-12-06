@@ -368,7 +368,7 @@ export function heavySea(state, weather, forced = null) {
   if (loosened.length || torn.length) {
     const cause = beam > 0.2 ? `She was ${Math.round(Math.abs(s.heading))}° off the sea and took it over the side` : `Driving at ${telegraphSetting(s).label}, she buried her bow`;
     if (torn.length) log(state, `${cause}. ${listNames(torn)} ${torn.length > 1 ? "tarpaulins have" : "tarpaulin has"} torn — seas are getting into the hold${torn.length > 1 ? "s" : ""}.`, 3);
-    else log(state, `${cause}. ${listNames(loosened)} battens are working loose.`, 1);
+    else log(state, `${cause}. ${listNames(loosened)} covers are working loose.`, 1);
   }
 
   // People on the open deck are thrown about
@@ -628,7 +628,7 @@ export function actionsFor(state, player) {
       list.push({
         id: `wedge-${breach.id}`, kind: "timing", gauge, progress: breach.patch,
         enabled: !tooDeep,
-        label: "Drive the wedges",
+        label: "Hammer in the wedges",
         hint: tooDeep ? "Too deep to work here: pump this compartment down first" : "Strike when the needle is in the marked zone",
         run() {
           strike(state, player, gauge, () => {
@@ -647,8 +647,8 @@ export function actionsFor(state, player) {
     list.push({
       id: `breach-${breach.id}`, kind: "hold", progress: breach.patch / BRACED,
       enabled: hasTimber && !tooDeep,
-      label: "Brace a shore against the leak",
-      hint: tooDeep ? "Too deep to work here: pump this compartment down first" : hasTimber ? "Hold to set the timber against the plating" : "You need shoring timber (Bosun's Store or carpenter's bench aft)",
+      label: "Brace a timber prop against the leak",
+      hint: tooDeep ? "Too deep to work here: pump this section out first" : hasTimber ? "Hold to jam the timber against the hole" : "You need a timber prop (Bosun's Store forward, or the carpenter's bench aft)",
       run(dt) {
         breach.patch = Math.min(BRACED, breach.patch + dt / 4);
         if (breach.patch >= BRACED) {
@@ -663,8 +663,8 @@ export function actionsFor(state, player) {
       if (player.x < hatch.x0 - 0.4 || player.x > hatch.x1 + 0.4 || s.hatches[hatch.id] > 0.97) continue;
       list.push({
         id: `hatch-${hatch.id}`, kind: "hold", enabled: true, progress: s.hatches[hatch.id],
-        label: `Batten down ${HATCH_NAME[hatch.id]}`,
-        hint: "Hold to re-wedge the battens and lash the tarpaulin",
+        label: `Fasten the ${HATCH_NAME[hatch.id]} cover`,
+        hint: "Hold to wedge the boards down and tie the canvas over them",
         run(dt) {
           const before = s.hatches[hatch.id];
           s.hatches[hatch.id] = Math.min(1, before + dt / 8);
@@ -681,8 +681,9 @@ export function actionsFor(state, player) {
   if (at(STATIONS.wheel)) {
     list.push({
       id: "steer", kind: "hold", progress: 1 - Math.min(1, Math.abs(s.heading) / 45),
+      // steer her bow back into the waves
       enabled: !s.steeringJammed && s.pressure > 40,
-      label: "Steer · head to the sea",
+      label: "Steer · bow into the waves",
       hint: s.steeringJammed ? "The helm won't answer: the steering gear aft is jammed" : s.pressure <= 40 ? "No steam for the steering engine" : `${Math.round(Math.abs(s.heading))}° off the sea`,
       run(dt) {
         const step = 6 * dt * (s.compassSpin ? 0.55 : 1);
@@ -694,7 +695,7 @@ export function actionsFor(state, player) {
     for (const setting of TELEGRAPH) {
       list.push({
         id: `telegraph-${setting.id}`, kind: "tap", enabled: s.telegraph !== setting.id,
-        label: `Ring ${setting.label}`,
+        label: `Engine ${setting.label}`,
         hint: s.telegraph === setting.id ? "Engine room has answered" : `${setting.knots} knots`,
         run() {
           s.telegraph = setting.id;
@@ -710,7 +711,7 @@ export function actionsFor(state, player) {
     list.push({
       id: `stoke-${index}`, kind: "hold", progress: s.furnaces[index],
       enabled: !drowned && s.coalPile > 0.2 && s.furnaces[index] < 0.99,
-      label: `Stoke No. ${index + 1} furnace`,
+      label: `Shovel coal into furnace ${index + 1}`,
       hint: drowned ? "The stokehold is flooded: the fires are out" : s.coalPile <= 0.2 ? "No coal on the plates: trim some from the bunker" : `${Math.round(s.furnaces[index] * 100)}% · coal on the plates ${Math.floor(s.coalPile)}`,
       run(dt) {
         const add = Math.min(dt * 0.4, 1 - s.furnaces[index], s.coalPile / COAL_PER_FURNACE);
@@ -722,7 +723,7 @@ export function actionsFor(state, player) {
   if (player.room === "bunker-lower") {
     list.push({
       id: "trim-coal", kind: "hold", progress: s.coalPile / MAX_COAL_PILE, enabled: s.coalPile < MAX_COAL_PILE - 0.5,
-      label: "Trim coal to the stokehold",
+      label: "Shovel coal through to the furnaces",
       hint: `${Math.floor(s.coalPile)} of ${MAX_COAL_PILE} shovels on the stokehold plates`,
       run(dt) {
         s.coalPile = Math.min(MAX_COAL_PILE, s.coalPile + dt * 3);
@@ -732,7 +733,7 @@ export function actionsFor(state, player) {
   if (at(STATIONS.switchboard, 0.9) && s.breakerTripped) {
     list.push({
       id: "reset-breaker", kind: "hold", progress: s.breakerReset, enabled: !(s.fires["engine-upper"] > 0.2),
-      label: "Reset the dynamo breaker",
+      label: "Reset the main fuse",
       hint: s.fires["engine-upper"] > 0.2 ? "Put the fire out first" : "Hold to reset",
       run(dt) {
         s.breakerReset += dt / 2.5;
@@ -749,7 +750,7 @@ export function actionsFor(state, player) {
       const open = s.valves[c.id];
       list.push({
         id: `valve-${c.id}`, kind: "tap", enabled: true,
-        label: `${open ? "Close" : "Open"} suction · ${c.name}`,
+        label: `${open ? "Close" : "Open"} pump valve · ${c.name}`,
         hint: `${Math.round(s.water[c.id])} t of water · ${open ? "pumping" : "shut"}`,
         run() {
           s.valves[c.id] = !open;
@@ -787,8 +788,8 @@ export function actionsFor(state, player) {
   if (at(STATIONS.carpenter, 1.0) && player.item !== "timber") {
     list.push({
       id: "saw-timber", kind: "hold", progress: s.sawing, enabled: s.dunnage >= 2 && s.timber.carpenter < 6,
-      label: "Saw shores from dunnage",
-      hint: s.dunnage < 2 ? "No dunnage left to cut" : s.timber.carpenter >= 6 ? "The rack is full" : `Makes 2 shores · dunnage for ${Math.floor(s.dunnage / 2) * 2} more`,
+      label: "Saw timber props from spare wood",
+      hint: s.dunnage < 2 ? "No spare wood left to cut" : s.timber.carpenter >= 6 ? "The rack is full" : `Makes 2 props · wood for ${Math.floor(s.dunnage / 2) * 2} more`,
       run(dt) {
         s.sawing += dt / 10;
         if (s.sawing >= 1) {
@@ -813,7 +814,7 @@ export function actionsFor(state, player) {
     } else {
       list.push({
         id: `timber-${key}`, kind: "tap", enabled: s.timber[key] > 0,
-        label: "Take shoring timber",
+        label: "Take a timber prop",
         hint: s.timber[key] > 0 ? `${s.timber[key]} left here` : "None left here",
         run() {
           s.timber[key] -= 1;
@@ -883,7 +884,7 @@ export function actionsFor(state, player) {
     const seized = s.bearing.state === "seized";
     list.push({
       id: "bearing", kind: "hold", progress: s.bearing.repair, enabled: depth < DEEP_WATER,
-      label: seized ? "Free the seized bearing" : "Oil the hot bearing",
+      label: seized ? "Free the seized shaft" : "Oil the overheating shaft",
       hint: depth >= DEEP_WATER ? "The tunnel is too deep in water" : seized ? "Long, hot work" : `${Math.ceil(s.bearing.timer)} s before it seizes`,
       run(dt) {
         s.bearing.repair += dt / (seized ? 16 : 5);
@@ -944,8 +945,8 @@ export function shipReport(state) {
   const add = (severity, id, title, detail, fix, where = null, waiting = false) => alerts.push({ severity, id, title, detail, fix, where, waiting });
 
   if (s.freeboard < 1.6) {
-    add(s.freeboard < 0.6 ? 3 : 2, "freeboard", `Low in the water · freeboard ${s.freeboard.toFixed(1)} m`,
-      s.freeboard < 0.3 ? "Seas are sweeping the well decks. She will founder at 0 m." : "Every tonne of water aboard pushes her lower.",
+    add(s.freeboard < 0.6 ? 3 : 2, "freeboard", `Sinking lower · deck ${s.freeboard.toFixed(1)} m above the sea`,
+      s.freeboard < 0.3 ? "Waves are washing over the deck. At 0 m she goes down." : "Every tonne of water inside pushes her lower.",
       "Pump out and stop the leaks", null);
   }
   for (const [roomId, intensity] of Object.entries(s.fires)) {
@@ -959,7 +960,7 @@ export function shipReport(state) {
     const head = clamp((seaLevelAt(s, breach.x) - waterLevel(s, c)) / 1.5, 0, 1);
     add(breach.rate > 0.5 ? 3 : 2, `breach-${breach.id}`, `Leak · ${c.name} · ${(breach.rate * head * 60).toFixed(0)} t/min`,
       { plating: "Sprung plating", rivets: "Weeping rivets", gland: "Stern gland torn", stove: "Plates stove in" }[breach.kind] ?? "Leaking",
-      "Bring shoring timber (Bosun's Store or carpenter's bench) and hold", { x: breach.x, y: breach.y });
+      "Bring a timber prop (Bosun's Store forward, or the carpenter's bench aft) and brace it", { x: breach.x, y: breach.y });
   }
   for (const c of COMPARTMENTS) {
     const tonnes = s.water[c.id];
@@ -970,46 +971,46 @@ export function shipReport(state) {
     const pumping = s.valves[c.id] ? "Pumping" : "Not pumped";
     add(tonnes > 300 ? 3 : tonnes > 80 ? 2 : 1, `water-${c.id}`, `Water · ${c.name} · ${Math.round(tonnes)} t`,
       `${(level - c.bottom).toFixed(1)} m deep, ${trend}. ${pumping}.`,
-      s.valves[c.id] ? "Keep the pump going and stop the leak" : "Open its bilge suction (Engine Room)", null);
+      s.valves[c.id] ? "Keep the pump going and stop the leak" : "Open its pump valve (Engine Room, bottom)", null);
   }
   for (const [id, integrity] of Object.entries(s.hatches)) {
     if (integrity > 0.8) continue;
     const hatch = HATCHES.find((h) => h.id === id);
-    add(integrity < 0.4 ? 3 : 1, `hatch-${id}`, `${HATCH_NAME[id]} · ${integrity < 0.4 ? "tarpaulin torn" : "battens loose"} · ${Math.round(integrity * 100)}%`,
-      integrity < 0.7 ? "Seas and rain are getting into the hold" : "The next seas will tear it",
-      "Batten it down on deck (hold)", { x: (hatch.x0 + hatch.x1) / 2, y: FLOORS.main });
+    add(integrity < 0.4 ? 3 : 1, `hatch-${id}`, `${HATCH_NAME[id]} cover · ${integrity < 0.4 ? "torn open" : "working loose"} · ${Math.round(integrity * 100)}%`,
+      integrity < 0.7 ? "Waves and rain are getting into the cargo hold below" : "The next big waves will tear it",
+      "Fasten the cover on deck (hold E)", { x: (hatch.x0 + hatch.x1) / 2, y: FLOORS.main });
   }
-  if (s.steeringJammed) add(3, "steering", "Steering gear jammed", "The helm will not answer", "Free it in the Steering Gear Room, aft", STATIONS.steering);
+  if (s.steeringJammed) add(3, "steering", "Steering jammed", "Turning the wheel does nothing", "Free it in the Steering Gear Room, at the back of the ship", STATIONS.steering);
   const off = Math.abs(s.heading);
   if (off > 12) {
-    add(off > 35 ? 3 : 2, "heading", `Off the sea · ${Math.round(off)}°`,
-      off > 25 ? "Seas are coming over the side: hatches and lanterns at risk" : "She is starting to roll",
+    add(off > 35 ? 3 : 2, "heading", `Turned side-on to the waves · ${Math.round(off)}°`,
+      off > 25 ? "Waves break over the side: hatch covers and lanterns at risk" : "She is starting to roll",
       "Steer at the wheel (Wheelhouse)", STATIONS.wheel);
   }
   const speedRatio = s.speed / 7;
   if (s.bowStress > 0.3) {
-    add(s.bowStress > 0.65 ? 3 : 2, "bow", `Bow plating straining · ${Math.round(s.bowStress * 100)}%`,
-      `Pounding at ${telegraphSetting(s).label}. At 100% the plates spring.`,
-      s.telegraph === "slow" || s.telegraph === "stop" ? "Keep her slow until it eases" : "Ease her: ring SLOW AHEAD (Wheelhouse)", STATIONS.telegraph,
+    add(s.bowStress > 0.65 ? 3 : 2, "bow", `Bow taking a beating · ${Math.round(s.bowStress * 100)}%`,
+      `Slamming into waves at ${telegraphSetting(s).label}. At 100% the front of the hull cracks open.`,
+      s.telegraph === "slow" || s.telegraph === "stop" ? "Keep her slow until it eases" : "Slow down: set the engine to SLOW (Wheelhouse)", STATIONS.telegraph,
       s.telegraph === "slow" || s.telegraph === "stop");
   }
   if (s.pressure < 115) {
     add(s.pressure < 80 ? 3 : 2, "steam", `Steam falling · ${Math.round(s.pressure)} psi`,
       s.pressure < 70 ? "Too low for the dynamo; pumps and engine weakening" : "Engine and pumps losing power",
-      s.furnaces.every((f) => f > 0.85) ? "Fires are full: give the steam time to build" : "Stoke the furnaces (Stokehold)", STATIONS.furnaces[1],
+      s.furnaces.every((f) => f > 0.85) ? "Fires are full: give the steam time to build" : "Shovel coal into the furnaces (Stokehold, bottom middle)", STATIONS.furnaces[1],
       s.furnaces.every((f) => f > 0.85));
   }
   s.furnaces.forEach((fuel, index) => {
     if (fuel < 0.3) add(fuel < 0.1 ? 2 : 1, `furnace-${index}`, `No. ${index + 1} furnace low · ${Math.round(fuel * 100)}%`, "", "Stoke it (Stokehold)", STATIONS.furnaces[index]);
   });
-  if (s.coalPile < 8) add(s.coalPile < 2 ? 2 : 1, "coal", `Coal short on the plates · ${Math.floor(s.coalPile)}`, "", "Trim coal in the Cross Bunker (hold)", STATIONS.bunker);
+  if (s.coalPile < 8) add(s.coalPile < 2 ? 2 : 1, "coal", `Coal pile by the furnaces low · ${Math.floor(s.coalPile)}`, "", "Fetch more from the coal store next door (Cross Bunker, hold E)", STATIONS.bunker);
   if (s.valveStuck) add(3, "safety", `Safety valve stuck · ${Math.round(s.pressure)} psi`, "At 255 psi the boiler bursts", "Strike the valve lever free (Stokehold, aft of the boilers)", STATIONS.safety);
-  if (s.overload) add(3, "overload", `Dynamo overloading · ${Math.ceil(s.overload.timer)} s`, `Card order: ${s.overload.order.join(" → ")}`, "Throw the switches in order (Engine Room grating)", STATIONS.switchboard);
-  if (s.breakerTripped) add(2, "breaker", "Lights out · breaker tripped", "No electric light anywhere", "Reset it at the switchboard (Engine Room grating)", STATIONS.switchboard);
+  if (s.overload) add(3, "overload", `Dynamo overloading · ${Math.ceil(s.overload.timer)} s`, `Card order: ${s.overload.order.join(" → ")}`, "Flip the switches in order (Engine Room, upper walkway)", STATIONS.switchboard);
+  if (s.breakerTripped) add(2, "breaker", "Lights out · main fuse tripped", "No electric light anywhere", "Reset it at the switchboard (Engine Room, upper walkway)", STATIONS.switchboard);
   else if (!s.power && !s.blackout) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1], s.furnaces.every((f) => f > 0.85));
-  if (s.bearing.state === "hot") add(2, "bearing", `Bearing running hot · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold)", STATIONS.bearing);
-  if (s.bearing.state === "seized") add(3, "bearing", "Bearing seized · engine limited to SLOW", "", "Free it in the Shaft Tunnel (hold)", STATIONS.bearing);
-  if (waterLevel(s, getCompartment("machinery")) > FLOORS.tank + 1.8) add(3, "engine-drowned", "Engine room flooded", "Engine and pumps have stopped", "Hand pump forward, shore the leaks", null);
+  if (s.bearing.state === "hot") add(2, "bearing", `Propeller shaft overheating · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold E)", STATIONS.bearing);
+  if (s.bearing.state === "seized") add(3, "bearing", "Propeller shaft seized · engine limited to SLOW", "", "Free it in the Shaft Tunnel (hold E)", STATIONS.bearing);
+  if (waterLevel(s, getCompartment("machinery")) > FLOORS.tank + 1.8) add(3, "engine-drowned", "Engine room flooded", "Engine and pumps have stopped", "Use the hand pump on the front deck and plug the leaks", null);
   for (const lantern of state.lanterns) {
     if (lantern.fallen) add(0, `lantern-${lantern.x}`, `Lantern down · ${roomName(lantern.room)}`, "", "Pick it up (F)", { x: lantern.x, y: lantern.y });
   }

@@ -179,7 +179,7 @@ test("the report explains each problem and how to fix it", () => {
   const titles = report.map((a) => a.title).join(" | ");
   assert.match(titles, /Leak · No\. 2 Hold/);
   assert.match(titles, /No\. 1 hatch/);
-  assert.match(titles, /Off the sea · 40°/);
+  assert.match(titles, /side-on to the waves · 40°/);
   assert.match(titles, /Fire · Galley/);
   for (const alert of report) assert.ok(alert.fix.length > 5, `${alert.title} needs a fix`);
   assert.equal(report[0].severity, 3, "worst first");

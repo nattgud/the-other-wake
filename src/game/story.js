@@ -210,7 +210,7 @@ const EVENTS = {
       w.waves += 1.3 * k;
       w.rain = Math.min(1, w.rain + 0.6 * k);
     },
-    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Squall · ${Math.ceil(ev.until - state.seconds)} s`, "Wind and sea rising", "Hold her head to the sea (Wheelhouse)", STATIONS.wheel)],
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Squall · ${Math.ceil(ev.until - state.seconds)} s`, "Wind and sea rising", "Steer her bow into the waves (Wheelhouse)", STATIONS.wheel)],
   },
 
   rogue: {
@@ -229,7 +229,7 @@ const EVENTS = {
       heavySea(state, w, w.waves * 1.5 + 3.5);
       log(state, "The great sea breaks over her.", 1);
     },
-    alerts: (state, ev) => (ev.hit ? [] : [alert(3, `story-${ev.id}`, `Great sea coming · ${Math.max(0, Math.ceil(ev.hitAt - state.seconds))} s`, "Driving hard or beam-on, it will smash hatches and spring the bow", "Ring SLOW and steer head to the sea (Wheelhouse)", STATIONS.wheel)]),
+    alerts: (state, ev) => (ev.hit ? [] : [alert(3, `story-${ev.id}`, `Great sea coming · ${Math.max(0, Math.ceil(ev.hitAt - state.seconds))} s`, "Driving hard or beam-on, it will smash hatches and spring the bow", "Set the engine to SLOW and steer her bow into it (Wheelhouse)", STATIONS.wheel)]),
   },
 
   lightning: {
@@ -437,7 +437,7 @@ const EVENTS = {
           const index = (state.story.count.wireless ?? 1) - 1;
           log(state, `Wireless: “${MESSAGES[Math.min(MESSAGES.length - 1, index)]}”`, 1);
           state.story.forewarned = true;
-          log(state, "Forewarned: the next time it rises beneath her, you will have time to ring STOP.", 0);
+          log(state, "Forewarned: the next time it rises beneath her, you will have time to stop the engine.", 0);
         },
       }];
     },
@@ -521,7 +521,7 @@ const EVENTS = {
         state.story.forewarned = false;
         ev.warned = true;
         ev.hitAt = state.seconds + 20;
-        log(state, "As the wireless warned: something is rising beneath her. Ring STOP and brace!", 3);
+        log(state, "As the wireless warned: something is rising beneath her. Set the engine to STOP and brace!", 3);
       } else {
         ev.hitAt = state.seconds + 1.5;
       }
@@ -548,7 +548,7 @@ const EVENTS = {
       }
       omen(state, 0.04);
     },
-    alerts: (state, ev) => (ev.warned && !ev.hit ? [alert(3, `story-${ev.id}`, `Rising beneath her · ${Math.max(0, Math.ceil(ev.hitAt - state.seconds))} s`, "Moving, she will be holed badly", "Ring STOP (Wheelhouse)", STATIONS.telegraph)] : []),
+    alerts: (state, ev) => (ev.warned && !ev.hit ? [alert(3, `story-${ev.id}`, `Rising beneath her · ${Math.max(0, Math.ceil(ev.hitAt - state.seconds))} s`, "Moving, she will be holed badly", "Set the engine to STOP (Wheelhouse)", STATIONS.telegraph)] : []),
   },
 
   scrape: {
@@ -584,7 +584,7 @@ const EVENTS = {
       ev.stopped = 0;
       state.systems.screwFouled = true;
       sound(state, "groan", 10, -5);
-      log(state, "Something has wrapped itself around the screw. The engine is labouring — ring STOP before the shaft is torn out of her!", 3);
+      log(state, "Something has wrapped itself around the screw. The engine is labouring — stop the engine before the shaft is torn out of her!", 3);
     },
     step(state, ev, dt) {
       const s = state.systems;
@@ -612,8 +612,8 @@ const EVENTS = {
     },
     alerts(state, ev) {
       const s = state.systems;
-      if (s.telegraph === "stop") return [alert(2, "story-screw", `Screw fouled · hold STOP ${Math.max(0, Math.ceil(12 - ev.stopped))} s`, "Let it work itself free", "Keep the telegraph at STOP", STATIONS.telegraph)];
-      return [alert(3, "story-screw", ev.torn ? "Screw fouled · shaft damaged" : `Screw fouled · shaft tears in ${Math.max(0, Math.ceil(50 - ev.strain))} s`, "The engine is straining against something", "Ring STOP (Wheelhouse)", STATIONS.telegraph)];
+      if (s.telegraph === "stop") return [alert(2, "story-screw", `Propeller fouled · hold STOP ${Math.max(0, Math.ceil(12 - ev.stopped))} s`, "Let it work itself free", "Keep the telegraph at STOP", STATIONS.telegraph)];
+      return [alert(3, "story-screw", ev.torn ? "Propeller fouled · shaft damaged" : `Propeller fouled · shaft tears in ${Math.max(0, Math.ceil(50 - ev.strain))} s`, "The engine is straining against something", "Set the engine to STOP (Wheelhouse)", STATIONS.telegraph)];
     },
   },
 
@@ -654,7 +654,7 @@ const EVENTS = {
       ev.comp = open[0].id;
       ev.progress = 0;
       s.choked = ev.comp;
-      log(state, `The bilge strainer for the ${open[0].name} is choked with something like black weed. The pump draws nothing from it.`, 2);
+      log(state, `The pump intake for the ${open[0].name} is blocked with something like black weed. The pump draws nothing from it.`, 2);
     },
     end(state) {
       state.systems.choked = null;
@@ -663,7 +663,7 @@ const EVENTS = {
       if (!near(player, STATIONS.suction, 1)) return [];
       return [{
         id: `story-${ev.id}`, kind: "hold", enabled: true, progress: ev.progress,
-        label: "Clear the choked strainer", hint: `${getCompartment(ev.comp).name} suction`,
+        label: "Clear the choked strainer", hint: `${getCompartment(ev.comp).name} pump valve`,
         run(dt) {
           ev.progress += dt / 6;
           if (ev.progress >= 1) {
@@ -673,7 +673,7 @@ const EVENTS = {
         },
       }];
     },
-    alerts: (state, ev) => [alert(2, `story-${ev.id}`, `Strainer choked · ${getCompartment(ev.comp).name}`, "The pump draws nothing from it", "Clear it at the bilge valves (Engine Room)", STATIONS.suction)],
+    alerts: (state, ev) => [alert(2, `story-${ev.id}`, `Pump intake blocked · ${getCompartment(ev.comp).name}`, "The pump draws nothing from it", "Clear it at the bilge valves (Engine Room)", STATIONS.suction)],
   },
 
   calm: {
@@ -892,7 +892,7 @@ storyHooks.alerts.push((state) => {
     if (alerts) list.push(...alerts.map((a) => ({ ...a, guide: ev.type, waiting: waitingOn(state, ev.type) })));
   }
   if (story.swellAt !== null && story.swellAt !== undefined) {
-    list.push({ guide: "swell", waiting: waitingOn(state, "swell"), ...alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her head to it (Wheelhouse)", STATIONS.wheel) });
+    list.push({ guide: "swell", waiting: waitingOn(state, "swell"), ...alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her bow into it (Wheelhouse)", STATIONS.wheel) });
   }
   return list;
 });

@@ -30,10 +30,10 @@
         <button id="ship-panel" aria-label="Open the ship's report">
           <canvas id="ship-diagram"></canvas>
           <div id="status-row">
-            <span id="st-freeboard" class="stat"></span>
-            <span id="st-steam" class="stat"></span>
-            <span id="st-speed" class="stat"></span>
-            <span id="st-heading" class="stat"></span>
+            <span id="st-freeboard" class="stat" title="How high the main deck stands above the sea. Water inside her pushes her lower; at 0 m the waves wash over the deck and she sinks."></span>
+            <span id="st-steam" class="stat" title="Boiler pressure. Steam drives the engine, the pumps, the lights and the fire hose. Shovel coal into the furnaces to keep it up."></span>
+            <span id="st-speed" class="stat" title="The engine order rung on the telegraph in the wheelhouse (STOP, SLOW, HALF, FULL) and her speed. Fast into big waves damages the bow."></span>
+            <span id="st-heading" class="stat" title="Whether she meets the waves bow first (safe) or side-on (dangerous). Steer at the wheel to bring her back."></span>
           </div>
         </button>
         <ol id="alerts" aria-live="polite"></ol>
@@ -155,6 +155,10 @@
             <div>
               <h3>The night so far</h3>
               <ul id="report-journal"></ul>
+            </div>
+            <div class="glossary">
+              <h3>What the words mean</h3>
+              <ul id="report-glossary"></ul>
             </div>
           </div>
         </div>

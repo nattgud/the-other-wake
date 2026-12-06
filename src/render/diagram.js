@@ -143,7 +143,7 @@ export function drawDiagram(canvas, state, viewerId, { detailed = false } = {}) 
 
 const STATION_LABELS = [
   ["wheel", "Wheel & telegraph"],
-  ["suction", "Bilge valves"],
+  ["suction", "Pump valves"],
   ["switchboard", "Switchboard"],
   ["bunker", "Coal"],
   ["steering", "Steering gear"],

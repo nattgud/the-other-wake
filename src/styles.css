@@ -269,7 +269,11 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.stat { color: var(--ink); }
+.stat { color: var(--ink); cursor: help; }
+.glossary { grid-column: 1 / -1; }
+#report-glossary { columns: 2 260px; column-gap: 24px; }
+#report-glossary li { break-inside: avoid; margin-bottom: 6px; color: var(--muted); }
+#report-glossary li b { color: var(--ink); margin-right: 6px; font-weight: 600; }
 .stat.warn { color: #f0b54a; }
 .stat.bad { color: #ff6a50; font-weight: 600; }
 

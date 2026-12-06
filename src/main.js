@@ -5,7 +5,7 @@ import { Renderer } from "./render/renderer.js";
 import { MAX_CREW, addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, poseOf, removeWatchkeeper, setAway, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
 import { actionsFor, needleAt, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
-import { GUIDES, guideKeyOf } from "./ui/guides.js";
+import { GLOSSARY, GUIDES, guideKeyOf } from "./ui/guides.js";
 import { formatClock, phaseName, REVEAL_AT } from "./game/world.js";
 import { CHAPTERS, actOf } from "./game/story.js";
 import { drawDiagram } from "./render/diagram.js";
@@ -767,11 +767,11 @@ function updateStatus() {
     element.textContent = text;
     element.className = `stat${level === 2 ? " bad" : level === 1 ? " warn" : ""}`;
   };
-  setStat("st-freeboard", `Freeboard ${s.freeboard.toFixed(1)} m`, s.freeboard < 0.8 ? 2 : s.freeboard < 1.8 ? 1 : 0);
+  setStat("st-freeboard", `Deck above sea ${s.freeboard.toFixed(1)} m`, s.freeboard < 0.8 ? 2 : s.freeboard < 1.8 ? 1 : 0);
   setStat("st-steam", `Steam ${Math.round(s.pressure)} psi`, s.pressure < 80 ? 2 : s.pressure < 115 ? 1 : 0);
-  setStat("st-speed", `${telegraphSetting(s).label.replace(" AHEAD", "")} ${s.speed.toFixed(0)} kn`, s.bowStress > 0.6 ? 2 : s.bowStress > 0.3 ? 1 : 0);
+  setStat("st-speed", `Speed ${telegraphSetting(s).label.replace(" AHEAD", "")} · ${s.speed.toFixed(0)} knots`, s.bowStress > 0.6 ? 2 : s.bowStress > 0.3 ? 1 : 0);
   const off = Math.abs(s.heading);
-  setStat("st-heading", `Head ${Math.round(off)}° off`, off > 35 ? 2 : off > 12 ? 1 : 0);
+  setStat("st-heading", off < 3 ? "Bow into the waves" : `Turned ${Math.round(off)}° from the waves`, off > 35 ? 2 : off > 12 ? 1 : 0);
 
   const report = shipReport(voyage).filter((alert) => alert.severity > 0);
   const alerts = report.slice(0, 4);
@@ -794,8 +794,9 @@ function updateReport() {
   const alerts = shipReport(voyage);
   $("report-alerts").innerHTML = alerts.length
     ? alerts.map((alert) => `<li class="sev-${alert.severity}"><b>${escapeHtml(alert.title)}</b>${alert.detail ? `<span>${escapeHtml(alert.detail)}</span>` : ""}<em>${escapeHtml(alert.fix)}</em></li>`).join("")
-    : "<li>All is well. Keep her head to the sea, keep steam up, keep the water out.</li>";
+    : "<li>All is well. Keep her bow into the waves, keep steam up, keep the water out.</li>";
   $("report-journal").innerHTML = journalHtml(12);
+  $("report-glossary").innerHTML = GLOSSARY.map(([term, text]) => `<li><b>${escapeHtml(term)}</b>${escapeHtml(text)}</li>`).join("");
   $("report-log").innerHTML = voyage.log.slice(-10).reverse()
     .map((entry) => `<li><time>${formatClock(entry.clock)}</time>${escapeHtml(entry.text)}</li>`).join("");
 }
