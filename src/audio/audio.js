@@ -277,6 +277,28 @@ function tone(ctx, destination, when, frequency, duration, peak, type = "sine", 
   return osc;
 }
 
+// A thin, inhuman scream: two sawtooths beating, swept up and down through a narrow band
+function shriek(ctx, out, when, volume, length = 0.9) {
+  const band = ctx.createBiquadFilter();
+  band.type = "bandpass";
+  band.frequency.setValueAtTime(1800, when);
+  band.frequency.linearRampToValueAtTime(2600, when + length * 0.3);
+  band.frequency.linearRampToValueAtTime(1200, when + length);
+  band.Q.value = 6;
+  band.connect(envelope(ctx, out, when, 0.02, length * 0.4, length * 0.6, 0.35 * volume));
+  for (const detune of [0, 37]) {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.detune.value = detune;
+    osc.frequency.setValueAtTime(820, when);
+    osc.frequency.linearRampToValueAtTime(1150, when + length * 0.3);
+    osc.frequency.exponentialRampToValueAtTime(500, when + length);
+    osc.connect(band);
+    osc.start(when);
+    osc.stop(when + length + 0.1);
+  }
+}
+
 const SYNTHS = {
   "footstep-metal"(ctx, out, when, volume, system) {
     noiseBurst(ctx, system, out, when, 0.07, "bandpass", 2400 + Math.random() * 600, 2, 0.25 * volume);
@@ -552,6 +574,115 @@ const SYNTHS = {
     voice.connect(call);
     voice.start(when + 4);
     voice.stop(when + 11.5);
+  },
+  rifle(ctx, out, when, volume, system) {
+    // A .303 in a steel space: a crack that slaps off every bulkhead
+    noiseBurst(ctx, system, out, when, 0.06, "highpass", 1800, 0.7, 1.1 * volume, 0.001);
+    noiseBurst(ctx, system, out, when, 0.5, "lowpass", 900, 0.6, 0.8 * volume, 0.002);
+    tone(ctx, out, when, 90, 0.25, 0.5 * volume, "sine", 0.002);
+    noiseBurst(ctx, system, out, when + 0.08, 0.7, "bandpass", 600, 1.2, 0.25 * volume, 0.01);
+  },
+  "rifle-bolt"(ctx, out, when, volume, system) {
+    noiseBurst(ctx, system, out, when, 0.04, "bandpass", 3200, 4, 0.3 * volume);
+    noiseBurst(ctx, system, out, when + 0.18, 0.05, "bandpass", 2600, 4, 0.35 * volume);
+    tone(ctx, out, when + 0.18, 1900, 0.06, 0.05 * volume, "triangle");
+  },
+  gun(ctx, out, when, volume, system) {
+    // The 4-inch: a slam you feel in your chest, and the whole ship shivering
+    const sub = ctx.createOscillator();
+    sub.frequency.setValueAtTime(80, when);
+    sub.frequency.exponentialRampToValueAtTime(24, when + 0.9);
+    sub.connect(envelope(ctx, out, when, 0.003, 0.1, 1.2, 1.2 * volume));
+    sub.start(when);
+    sub.stop(when + 1.5);
+    noiseBurst(ctx, system, out, when, 0.15, "highpass", 1200, 0.7, 1.0 * volume, 0.001);
+    noiseBurst(ctx, system, out, when, 2.4, "lowpass", 500, 0.6, 0.9 * volume, 0.003);
+    for (const f of [173, 241, 389]) tone(ctx, out, when + 0.01, f, 2, 0.05 * volume, "triangle", 0.004);
+  },
+  boarders(ctx, out, when, volume, system) {
+    // Something wet slapping onto the deck, then many hard feet, then a shriek
+    noiseBurst(ctx, system, out, when, 0.5, "lowpass", 700, 0.8, 0.7 * volume, 0.01);
+    for (let i = 0; i < 26; i += 1) noiseBurst(ctx, system, out, when + 0.4 + i * 0.06 + Math.random() * 0.03, 0.03, "bandpass", 2800 + Math.random() * 1500, 6, 0.18 * volume);
+    shriek(ctx, out, when + 1.2, volume * 0.8);
+  },
+  seize(ctx, out, when, volume, system) {
+    shriek(ctx, out, when, volume);
+    noiseBurst(ctx, system, out, when, 0.6, "bandpass", 500, 2, 0.5 * volume, 0.01);
+  },
+  "creature-hit"(ctx, out, when, volume, system) {
+    noiseBurst(ctx, system, out, when, 0.12, "lowpass", 600, 1, 0.6 * volume, 0.002);
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(700, when);
+    osc.frequency.exponentialRampToValueAtTime(260, when + 0.35);
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 1100;
+    band.Q.value = 3;
+    osc.connect(band).connect(envelope(ctx, out, when, 0.01, 0.05, 0.3, 0.3 * volume));
+    osc.start(when);
+    osc.stop(when + 0.5);
+  },
+  "creature-die"(ctx, out, when, volume, system) {
+    shriek(ctx, out, when, volume, 1.4);
+    noiseBurst(ctx, system, out, when + 0.2, 0.8, "lowpass", 400, 0.8, 0.6 * volume, 0.02);
+  },
+  limb(ctx, out, when, volume, system) {
+    // Something huge coming up out of the sea beside her: a rushing roar of water
+    noiseBurst(ctx, system, out, when, 3.5, "lowpass", 600, 0.7, 0.8 * volume, 0.6);
+    noiseBurst(ctx, system, out, when + 0.5, 2.5, "bandpass", 1500, 0.8, 0.25 * volume, 0.8);
+    tone(ctx, out, when, 32, 3, 0.4 * volume, "sine", 1);
+  },
+  "limb-slam"(ctx, out, when, volume, system) {
+    const sub = ctx.createOscillator();
+    sub.frequency.setValueAtTime(65, when);
+    sub.frequency.exponentialRampToValueAtTime(20, when + 1.4);
+    sub.connect(envelope(ctx, out, when, 0.005, 0.2, 1.6, 1.1 * volume));
+    sub.start(when);
+    sub.stop(when + 2);
+    noiseBurst(ctx, system, out, when, 1.6, "lowpass", 380, 0.8, 1.0 * volume, 0.003);
+    noiseBurst(ctx, system, out, when, 0.4, "bandpass", 2200, 1.5, 0.4 * volume, 0.002);
+    for (const f of [131, 197, 283, 412]) tone(ctx, out, when + 0.01, f * (0.98 + Math.random() * 0.04), 3, 0.08 * volume, "triangle", 0.003);
+  },
+  roar(ctx, out, when, volume, system) {
+    // Its voice: too low to be a voice, too much like one not to be
+    const duration = 6;
+    const formant = ctx.createBiquadFilter();
+    formant.type = "bandpass";
+    formant.Q.value = 2.5;
+    formant.frequency.setValueAtTime(220, when);
+    formant.frequency.linearRampToValueAtTime(760, when + 1.6);
+    formant.frequency.linearRampToValueAtTime(300, when + duration);
+    formant.connect(envelope(ctx, out, when, 0.8, 3, 2, 0.9 * volume));
+    for (const [f, detune] of [[46, 0], [46, 14], [69, -9], [92, 5]]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.detune.value = detune;
+      osc.frequency.setValueAtTime(f * 0.8, when);
+      osc.frequency.linearRampToValueAtTime(f, when + 1.2);
+      osc.frequency.linearRampToValueAtTime(f * 0.7, when + duration);
+      osc.connect(formant);
+      osc.start(when);
+      osc.stop(when + duration + 0.2);
+    }
+    tone(ctx, out, when, 23, duration, 0.6 * volume, "sine", 1);
+    noiseBurst(ctx, system, out, when, duration, "lowpass", 220, 0.7, 0.6 * volume, 0.8);
+  },
+  scare(ctx, out, when, volume, system) {
+    // A sting: a sudden shriek of bowed metal and a thud
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(1400, when);
+    osc.frequency.exponentialRampToValueAtTime(380, when + 1.2);
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 1600;
+    band.Q.value = 4;
+    osc.connect(band).connect(envelope(ctx, out, when, 0.01, 0.3, 1, 0.45 * volume));
+    osc.start(when);
+    osc.stop(when + 1.5);
+    tone(ctx, out, when, 40, 1, 0.8 * volume, "sine", 0.003);
+    noiseBurst(ctx, system, out, when, 0.3, "lowpass", 300, 0.8, 0.6 * volume, 0.003);
   },
   "deep-horn"(ctx, out, when, volume, system) {
     // An answer out of the fog: like a ship's whistle, but far too deep

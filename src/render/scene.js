@@ -8,6 +8,8 @@ import { COMPARTMENTS, STATIONS, soundingDepth, waterLevel } from "../game/syste
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
+import { drawBoarders, drawCarried, drawDeckGun, drawLimbs, drawShots } from "./creatures.js";
+import { ARMS } from "../game/combat.js";
 import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPasserBelow, drawPasserRidge, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
 const TAU = Math.PI * 2;
@@ -144,13 +146,130 @@ export function drawWorld(layers, view, state, conditions, fx) {
     }
   }
   drawFires(ctx, state, time, visible, false);
-  for (const player of fx.players) drawWatchkeeper(ctx, player, time);
+  drawDeckGun(ctx, ARMS.gun.x + 0.6, ARMS.gun.y, Math.max(0, 1 - (time - (fx.gunAt ?? -9)) * 3));
+  for (const player of fx.players) {
+    if (player.down) {
+      // Thrown flat on the plates
+      ctx.save();
+      ctx.translate(player.x, player.y + 0.2);
+      ctx.rotate((player.facing || 1) * -Math.PI / 2);
+      ctx.translate(-player.x, -player.y);
+      drawWatchkeeper(ctx, player, time);
+      ctx.restore();
+      continue;
+    }
+    drawWatchkeeper(ctx, player, time);
+    drawCarried(ctx, player);
+  }
+  drawBoarders(ctx, state, time, false, boarderFx(state, conditions, fx));
+  drawShots(ctx, fx.shots ?? [], time);
   drawWater(ctx, state, time, visible);
+  drawLimbs(ctx, state, time);
 
   drawSea(ctx, view, state, conditions, fx);
   drawRain(ctx, view, conditions, time);
 
   drawMask(mask, view, state, conditions, fx);
+  if (fx.face) {
+    drawFace(ctx, fg.canvas.width, fg.canvas.height, fx.face, false);
+    mask.ctx.globalCompositeOperation = "lighter";
+    drawFace(mask.ctx, mask.canvas.width, mask.canvas.height, fx.face, true);
+    mask.ctx.globalCompositeOperation = "source-over";
+  }
+}
+
+// Something presses its face to the porthole glass from outside, for a second.
+// Screen space: it fills the round of glass the porthole view frames.
+function drawFace(ctx, W, H, face, emissive) {
+  const { age, kind } = face;
+  const appear = Math.min(1, age / 0.06);
+  const leave = age > 0.9 ? Math.max(0, 1 - (age - 0.9) / 0.5) : 1;
+  const a = appear * leave;
+  if (a <= 0) return;
+  const r = Math.min(W, H) * 0.4 * (0.75 + 0.25 * face.peer) * (age > 0.9 ? 1 - (age - 0.9) * 0.5 : 1);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, W / 2, H / 2);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.clip();
+  const twitch = Math.sin(age * 40) * r * 0.01;
+  // Pale, wet, pressed flat against the glass; blanched where it touches
+  const skin = ctx.createRadialGradient(0, -r * 0.05, r * 0.1, 0, 0, r * 1.05);
+  if (emissive) {
+    skin.addColorStop(0, `rgba(0, ${Math.round(90 * a)}, 0, 1)`);
+    skin.addColorStop(1, "rgba(0, 0, 0, 1)");
+  } else {
+    skin.addColorStop(0, `rgba(205, 212, 200, ${a})`);
+    skin.addColorStop(0.6, `rgba(120, 132, 125, ${a})`);
+    skin.addColorStop(1, `rgba(20, 26, 26, ${a})`);
+  }
+  ctx.fillStyle = skin;
+  ctx.beginPath();
+  ctx.ellipse(twitch, 0, r * 0.95, r * 1.1, 0, 0, TAU);
+  ctx.fill();
+  if (emissive) {
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = `rgba(5, 4, 4, ${a})`;
+  if (kind === 0) {
+    // Nearly a man's face, but the eyes run down the middle of it in a column, seven of
+    // them, all open, and below them the mouth is a vertical slit, opening.
+    for (let e = 0; e < 7; e += 1) {
+      const ey = -r * 0.62 + e * r * 0.16;
+      const ew = r * (0.07 + Math.sin((e / 6) * Math.PI) * 0.05);
+      ctx.fillStyle = `rgba(232, 226, 196, ${a})`;
+      ctx.beginPath();
+      ctx.ellipse(twitch * e * 0.3, ey, ew, r * 0.045, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = `rgba(5, 4, 4, ${a})`;
+      ctx.beginPath();
+      ctx.arc(twitch * e * 0.3 + Math.sin(age * 7 + e) * ew * 0.4, ey, r * 0.03, 0, TAU);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.62, r * (0.04 + Math.min(1, age * 2) * 0.08), r * 0.28, 0, 0, TAU);
+    ctx.fill();
+  } else {
+    // A drowned face, its own, the watchkeeper's, with the eyes gone and the mouth full of
+    // something that moves.
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(side * r * 0.3, -r * 0.18, r * 0.13, r * 0.09, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.45, r * 0.3, r * (0.08 + Math.min(1, age * 2.5) * 0.12), 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(150, 170, 150, ${a})`;
+    ctx.lineWidth = r * 0.025;
+    ctx.lineCap = "round";
+    for (let k = 0; k < 7; k += 1) {
+      ctx.beginPath();
+      ctx.moveTo((k - 3) * r * 0.07, r * 0.45);
+      ctx.quadraticCurveTo((k - 3) * r * 0.1 + Math.sin(age * 12 + k) * r * 0.08, r * 0.62, (k - 3) * r * 0.12, r * 0.75 + Math.sin(age * 9 + k) * r * 0.05);
+      ctx.stroke();
+    }
+  }
+  // Its breath fogs the glass
+  ctx.fillStyle = `rgba(200, 210, 210, ${0.18 * a})`;
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.6, r * 0.5, r * 0.25, 0, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Lights a thing aboard can drink from: lamps that are on, and the crew's lanterns
+function boarderFx(state, conditions, fx) {
+  if (!state.boarders?.length) return {};
+  const lamps = [];
+  for (const lamp of LAMPS) {
+    if (lamp.deck || !state.systems.power || state.systems.lampsOut?.[lamp.id] !== undefined) continue;
+    lamps.push({ x: lamp.drawX ?? lamp.x, y: lamp.drawY ?? lamp.y });
+  }
+  for (const lantern of state.lanterns) if (!lantern.fallen) lamps.push({ x: lantern.x + 0.18, y: lantern.y + 1.37 });
+  for (const player of fx.players ?? []) if (player.carrying) lamps.push({ x: player.x + (player.facing || 1) * 0.3, y: player.y + 1.1 });
+  return { lamps, flash: conditions.weather.lightning ?? 0, shots: fx.shots ?? [] };
 }
 
 // ───────────────────────────── background ─────────────────────────────
@@ -178,8 +297,9 @@ function drawBackground(layer, view, state, conditions, fx) {
   drawCelestial(ctx, view, state, conditions);
   drawClouds(ctx, view, state, conditions, fx);
   if (fx.bolt) drawBolt(ctx, view, fx.bolt, state.seconds);
+  if (fx.colossus) drawColossus(ctx, view);
   drawHorizonGlimpse(ctx, view, state, conditions);
-  drawLeviathan(ctx, view, state, conditions);
+  drawLeviathan(ctx, view, state, conditions, fx);
 
   // Far sea
   ctx.setTransform(view.bgWorldMatrix);
@@ -358,6 +478,104 @@ function drawBolt(ctx, view, bolt, seconds) {
     n += 1;
   }
   ctx.stroke();
+}
+
+// Shown for two or three frames in one flash of lightning: something standing out of the
+// sea on the horizon, taller than the clouds. A leaning column of a body, a crown of
+// branching growths, and arms far too long and too many, reaching down into the sea.
+function drawColossus(ctx, view) {
+  ctx.setTransform(view.bgWorldMatrix);
+  const b = view.worldBounds;
+  const W = b.x1 - b.x0;
+  const top = b.y1;
+  const horizon = 0.9;
+  // The sky behind it is white with the flash
+  const glow = ctx.createLinearGradient(0, horizon, 0, top);
+  glow.addColorStop(0, "rgba(235, 240, 255, 0.95)");
+  glow.addColorStop(1, "rgba(190, 200, 235, 0.85)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(b.x0 - 10, horizon, W + 20, top - horizon + 10);
+  const cx = b.x0 + W * 0.74;
+  const h = (top - horizon) * 0.88;
+  const w = W * 0.045;
+  const lean = W * 0.06;
+  ctx.fillStyle = "#05060a";
+  ctx.strokeStyle = "#05060a";
+  // The body
+  ctx.beginPath();
+  ctx.moveTo(cx - w, horizon - 1);
+  for (let i = 0; i <= 20; i += 1) {
+    const t = i / 20;
+    const bulge = Math.sin(t * Math.PI) * 0.35 + (hash(71, i) - 0.5) * 0.18;
+    ctx.lineTo(cx - w * (1 - t * 0.55 + bulge) + lean * t * t, horizon + h * 0.72 * t);
+  }
+  for (let i = 20; i >= 0; i -= 1) {
+    const t = i / 20;
+    const bulge = Math.sin(t * Math.PI) * 0.25 + (hash(72, i) - 0.5) * 0.18;
+    ctx.lineTo(cx + w * (1 - t * 0.6 + bulge) + lean * t * t, horizon + h * 0.72 * t);
+  }
+  ctx.closePath();
+  ctx.fill();
+  // The crown: branching like dead coral, the branches ending in hanging threads
+  const crownX = cx + lean;
+  const crownY = horizon + h * 0.72;
+  ctx.lineCap = "round";
+  const branch = (x, y, angle, length, width, depth, seed) => {
+    const x1 = x + Math.cos(angle) * length;
+    const y1 = y + Math.sin(angle) * length;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo((x + x1) / 2 + (hash(seed, depth) - 0.5) * length * 0.5, (y + y1) / 2, x1, y1);
+    ctx.stroke();
+    if (depth === 0) {
+      ctx.lineWidth = width * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 + (hash(seed, 5) - 0.5) * 0.5, y1 - length * (0.8 + hash(seed, 6)));
+      ctx.stroke();
+      return;
+    }
+    const n = 2 + (hash(seed, depth + 9) > 0.6 ? 1 : 0);
+    for (let k = 0; k < n; k += 1) {
+      const spread = (k / (n - 1 || 1) - 0.5) * 1.3 + (hash(seed + k, depth) - 0.5) * 0.4;
+      branch(x1, y1, angle + spread, length * 0.68, width * 0.62, depth - 1, seed * 3 + k + 1);
+    }
+  };
+  for (let k = 0; k < 5; k += 1) branch(crownX + (k - 2) * w * 0.25, crownY - h * 0.02, Math.PI / 2 + (k - 2) * 0.38, h * 0.13, w * 0.32, 4, 11 + k);
+  // Arms, far too long, reaching down into the sea on either side
+  for (let k = 0; k < 6; k += 1) {
+    const side = k % 2 ? 1 : -1;
+    const sx = cx + lean * 0.6 + side * w * 0.6;
+    const sy = horizon + h * (0.45 + hash(90, k) * 0.2);
+    const ex = cx + side * W * (0.06 + hash(91, k) * 0.16);
+    const ey = horizon - 0.3;
+    for (let seg = 0; seg < 12; seg += 1) {
+      const t0 = seg / 12;
+      const t1 = (seg + 1) / 12;
+      const at = (t) => [sx + (ex - sx) * t, sy + (ey - sy) * t + Math.sin(t * Math.PI) * h * 0.22];
+      const [x0, y0] = at(t0);
+      const [x1, y1] = at(t1);
+      ctx.lineWidth = w * 0.22 * (1 - t0 * 0.8);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+  // Rim of the flash along one flank, and pale pits where eyes might be
+  ctx.strokeStyle = "rgba(220, 230, 255, 0.35)";
+  ctx.lineWidth = w * 0.05;
+  ctx.beginPath();
+  ctx.moveTo(cx + w * 0.9, horizon);
+  ctx.quadraticCurveTo(cx + w * 1.2 + lean * 0.4, horizon + h * 0.4, cx + w * 0.45 + lean, horizon + h * 0.7);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 250, 225, 0.85)";
+  for (let e = 0; e < 9; e += 1) {
+    ctx.beginPath();
+    ctx.arc(cx + lean * 0.9 + (hash(80, e) - 0.5) * w * 0.9, horizon + h * (0.55 + hash(81, e) * 0.15), w * 0.03, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 // ───────────────────────────── exterior ─────────────────────────────
@@ -1496,6 +1714,7 @@ function drawMask(mask, view, state, conditions, fx) {
   const time = state.seconds;
   drawDamageMask(ctx, state, time, view.shipBounds);
   drawLightsBelow(ctx, state, true);
+  drawBoarders(ctx, state, time, true, boarderFx(state, conditions, fx));
   ctx.save();
   ctx.setTransform(new DOMMatrix().scaleSelf(mask.canvas.width / view.width, mask.canvas.width / view.width).multiply(view.worldMatrix));
   drawPlankton(ctx, view, state, true);

@@ -1,8 +1,9 @@
-import { LAMPS, ROOMS, DOORS, getRoom, roomContaining, CONNECTORS } from "../game/ship.js";
+import { LAMPS, ROOMS, DOORS, FLOORS, getRoom, roomContaining, CONNECTORS } from "../game/ship.js";
 import { hash, lightningStrikesBetween, seaHeight } from "../game/world.js";
 import { STATIONS } from "../game/systems.js";
 import { REVEAL_AT } from "../game/world.js";
-import { BEAST_X, rogueWave } from "./leviathan.js";
+import { beastX, rogueWave } from "./leviathan.js";
+import { finaleTime } from "../game/combat.js";
 import { drawWorld } from "./scene.js";
 import { LightingCompositor, MAX_LIGHTS } from "./lighting.js";
 
@@ -17,6 +18,18 @@ function layer(width, height, options) {
   canvas.height = height;
   return { canvas, ctx: canvas.getContext("2d", options) };
 }
+
+// The nearest thing aboard close enough to pull at a light, and how hard it pulls
+function drinker(state, x, y, range = 6.5) {
+  let best = null;
+  for (const b of state.boarders ?? []) {
+    if (Math.abs(b.y + 1 - y) > 2.6) continue;
+    const d = Math.hypot(b.x - x, b.y + 1.05 - y);
+    if (d < range && (!best || d < best.d)) best = { d, x: b.x, y: b.y + 1.05, k: (1 - d / range) * Math.min(1, (state.seconds - b.born) / 2) };
+  }
+  return best;
+}
+const index = (lamp) => LAMPS.indexOf(lamp);
 
 export class Renderer {
   constructor(canvas) {
@@ -38,6 +51,12 @@ export class Renderer {
     this.lastSeconds = 0;
     this.crank = 0;
     this.shake = 0;
+    this.shots = [];
+    this.gunAt = -9;
+    this.gunHitAt = -9;
+    this.colossusFrames = 0;
+    this.faceAt = -99;
+    this.faceKind = 0;
     this.pull = 0;
     this.peer = 0;
     this.deep = 0;
@@ -89,9 +108,11 @@ export class Renderer {
     // The engine turns at the ship's speed: 72 rpm at seven knots
     this.crank += realDt * (state.systems.speed / 7) * (72 / 60) * Math.PI * 2;
     // At dawn the camera draws back until the ship is a speck before the thing that has risen
-    const cine = state.clock >= REVEAL_AT ? smoothstep((state.clock - REVEAL_AT - 9) / 16) : 0;
+    // ...for a few seconds only, then back to the deck where the fight is
+    const ft = state.clock >= REVEAL_AT ? finaleTime(state.clock) : -1;
+    const cine = ft >= 0 ? 0.92 * smoothstep(ft / 3) * (1 - smoothstep((ft - 9) / 3)) : 0;
     if (cine > 0) {
-      target.x += (BEAST_X * 0.62 - target.x) * cine;
+      target.x += (beastX(state) * 0.62 - target.x) * cine;
       target.y += (150 - target.y) * cine;
     }
     // Big moments pull the camera back so you can see them coming: the great sea
@@ -101,14 +122,19 @@ export class Renderer {
     const glimpse = state.story?.glimpse;
     // It goes by: the camera draws right back to show the whole length of it along her side
     const goingBy = glimpse?.kind === "pass" && state.seconds - glimpse.from > 0.5 && state.seconds < glimpse.until - 1.5;
+    // Before the flash, the camera rises to give the sky to the storm
+    const skyward = glimpse?.kind === "colossus" && state.seconds > glimpse.from && state.seconds < glimpse.until;
     const passing = glimpse?.kind === "shadow" && state.seconds - glimpse.from > 1.5 && state.seconds - glimpse.from < (glimpse.close ? 10 : 8);
     // At a porthole, look out and down into the sea
     const peering = me?.peering && me.mode === "walk";
     this.peer += ((peering ? 1 : 0) - this.peer) * (1 - Math.exp(-realDt * (peering ? 1.2 : 2.5)));
     let pullTo = 0;
     let deep = 0;
+    // When it charges her bow, draw back so the crew can see it coming
+    const charging = state.story?.finale?.surge;
     if (wave && wave.toGo < 16 && wave.toGo > -4) pullTo = 1;
-    else if (goingBy) pullTo = 1;
+    else if (goingBy || skyward) pullTo = 1;
+    else if (charging && cine === 0) pullTo = 0.75;
     else if (peering) {
       pullTo = 0.8;
       deep = 1;
@@ -126,6 +152,9 @@ export class Renderer {
       if (goingBy) {
         target.x += (shipToWorld.transformPoint(new DOMPoint(48, 0)).x - target.x) * p;
         target.y += (-5 - target.y) * p;
+      } else if (skyward) {
+        target.x += (shipToWorld.transformPoint(new DOMPoint(48, 0)).x - target.x) * p;
+        target.y += (16 - target.y) * p;
       } else target.y += ((wave ? 3 : -2) - target.y) * p * (wave ? 1 : 0.5);
     }
     this.deep += (deep - this.deep) * (1 - Math.exp(-realDt * 1.2));
@@ -182,7 +211,13 @@ export class Renderer {
       cloudTint: this.tint,
       lampOn: (lamp) => this.lampOn(lamp, state, conditions),
       crank: this.crank,
+      shots: this.shots,
+      gunAt: this.gunAt,
+      gunHitAt: this.gunHitAt,
+      colossus: this.colossusFrames > 0,
+      face: performance.now() / 1000 - this.faceAt < 1.6 ? { age: performance.now() / 1000 - this.faceAt, kind: this.faceKind, peer: smoothstep(this.peer) } : null,
     };
+    if (this.colossusFrames > 0) this.colossusFrames -= 1;
     drawWorld(this.layers, view, state, conditions, fx);
 
     if (!this.compositor) return this.renderFallback(conditions);
@@ -274,6 +309,9 @@ export class Renderer {
         colour: player.colour ?? 0,
         name: player.name,
         away: Boolean(player.away),
+        rifle: Boolean(player.rifle),
+        item: player.item,
+        down: player.down > state.seconds,
       };
       result.push(display.view);
     }
@@ -340,6 +378,12 @@ export class Renderer {
     };
     const flicker = (seed) => 0.9 + Math.sin(t * 11 + seed) * 0.04 + Math.sin(t * 23.7 + seed * 3) * 0.03 + (hash(seed, Math.floor(t * 14)) - 0.5) * 0.06;
 
+    // Muzzle flashes light everything around them for a frame or two
+    for (const shot of this.shots) {
+      const age = t - shot.at;
+      if (age >= 0 && age < 0.1) push(shot.x0, shot.y0, 9, 2.4 * (1 - age / 0.1), [1, 0.85, 0.55], clipAt(shot.x0, shot.y0 - 1.35), 0.8, 1);
+    }
+    if (t - this.gunAt < 0.15) push(95.5, FLOORS.upper + 1.2, 30, 3 * (1 - (t - this.gunAt) / 0.15), [1, 0.8, 0.5], clipAt(94, FLOORS.upper), 1, 3);
     // Your own eyes, adjusted to the dark: a little way around you, never further
     if (me) {
       const x = me.x;
@@ -355,7 +399,9 @@ export class Renderer {
       if (lantern.fallen) return;
       const x = lantern.x + 0.18;
       const y = lantern.y + 1.37;
-      push(x, y, 7.5, 1.6 * flicker(index + 3), LANTERN_COLOUR, clipAt(x, lantern.y + 0.5), 0.6, 0.5);
+      const sink = drinker(state, x, y);
+      const k = sink ? sink.k : 0;
+      push(sink ? x + (sink.x - x) * 0.5 * k : x, sink ? y + (sink.y - y) * 0.5 * k : y, 7.5 * (1 - 0.45 * k), 1.6 * flicker(index + 3) * (1 - 0.5 * k), LANTERN_COLOUR, clipAt(x, lantern.y + 0.5), 0.6, 0.5);
     });
     for (const lamp of LAMPS) {
       if (!this.lampOn(lamp, state, conditions)) continue;
@@ -364,7 +410,14 @@ export class Renderer {
       const y = lamp.drawY ?? lamp.y;
       // While the power holds, each bulb lights its own stretch of the room
       if (lamp.deck) push(lamp.x + 0.45, lamp.y + 0.15, 2.4, 0.45, WARM_BULB, [room.x0 - 3, room.y - 0.25, room.x1 + 3, room.y + 30], 0.45, 0.3);
-      else push(x, y, lamp.reach, 0.62 * lamp.strength, lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.2);
+      else {
+        // Something aboard drinks the light: the pool slides towards it and shrinks
+        const sink = drinker(state, x, y);
+        const k = sink ? sink.k * (0.85 + Math.sin(t * 13 + index(lamp)) * 0.15) : 0;
+        const lx = sink ? x + (sink.x - x) * 0.6 * k : x;
+        const ly = sink ? y + (sink.y - y) * 0.6 * k : y;
+        push(lx, ly, lamp.reach * (1 - 0.5 * k), 0.62 * lamp.strength * (1 - 0.55 * k), lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.2);
+      }
     }
     const fuel = state.systems.furnaces.reduce((sum, f) => sum + Math.min(1, f * 1.6), 0) / 3;
     const furnace = (0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 15.3) * 0.06) * fuel;

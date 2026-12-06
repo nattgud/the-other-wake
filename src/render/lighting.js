@@ -85,8 +85,8 @@ void main() {
 
   vec3 ambient = mix(uIndoorAmbient, uSkyAmbient, outdoor);
   // At a porthole your eyes get used to the dark outside
-  ambient += vec3(0.025, 0.04, 0.05) * uPeer * outdoor;
-  ambient *= mix(1.0, 0.45, underwater);
+  ambient += vec3(0.05, 0.09, 0.11) * uPeer * outdoor;
+  ambient *= mix(1.0, 0.45 + 0.75 * uPeer, underwater);
   vec3 light = ambient + lightSum * mix(1.0, 0.55, underwater);
   vec3 lit = fg.rgb * light + fg.rgb * emissive * 1.15;
 

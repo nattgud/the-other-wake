@@ -3,10 +3,14 @@
 // something; a few only knock. Near dawn the thing beneath the Merrow shows itself.
 import { FLOORS, HATCHES, getRoom } from "./ship.js";
 import { REVEAL_AT, clamp } from "./world.js";
+import { FINALE_SECONDS, finaleTime, spawnBoarders } from "./combat.js";
 import {
   COMPARTMENTS,
   HATCH_NAME,
+  HOLD_HATCH,
   STATIONS,
+  compartmentAt,
+  waterLevel,
   addBreach,
   crewLoad,
   getCompartment,
@@ -51,11 +55,15 @@ export const CHAPTERS = [
 // Things that happen on this night whatever else does (clock in minutes after 18:00)
 const BEATS = [
   { at: 14, title: "On the chart table", text: "In the captain's hand: “Calder Bay lost hereabouts, 1871. She reported a knocking under her hull for three nights before. Keep her moving.”" },
+  { at: 60, title: "The articles", text: "Signed on at Cardiff: twenty-two hands. The mate counts heads at the change of watch and gets twenty-three. He counts again and gets twenty-two, and will not say who the extra one was." },
   { at: 95, title: "The lookout", text: "The lookout comes down white in the face. A light went past under the water, he says, as big as a lifeboat. Then a second one, keeping station on her." },
+  { at: 185, title: "The cook", text: "The cook has nailed his galley porthole shut. He says a hand came up out of the sea and laid itself flat against the glass. It had too many joints in the fingers." },
   { at: 265, title: "Warm plating", text: "The trimmers say the bunker plating is warm to the touch. Below the waterline. In the North Atlantic, in October." },
   { at: 380, title: "The captain's cabin", text: "Captain Harrow's door stands open and his cabin is empty. There is salt water half an inch deep on the floor, and the porthole is screwed shut from the inside." },
+  { at: 425, title: "The log", text: "The ship's log has a new entry in the captain's hand, written after he went missing: 'It is not following us. We are being brought.'" },
   { at: 470, title: "The rhythm", text: "The knocking has a rhythm now. The wireless operator listens, goes pale, and writes it down: it is the Merrow's own call sign." },
   { at: 560, title: "Soundings", text: "The lead finds bottom at forty fathoms where the chart says two thousand. Then, while they watch the line, the bottom moves." },
+  { at: 610, title: "The stars", text: "The fog parts overhead for a minute. The stars are there, and none of them are the right ones." },
   { at: 650, title: "The breath", text: "In the flat calm every soul aboard hears it at once: one long, slow breath, from everywhere and nowhere." },
 ];
 
@@ -74,6 +82,8 @@ const OMENS = {
   soundings: "Soundings",
   pass: "It goes by",
   rogue: "A great sea",
+  torn: "Torn open",
+  boarding: "The light bends",
 };
 
 function remember(state, title, text) {
@@ -135,17 +145,18 @@ function smooth(t) {
 }
 
 // How far it has risen out of the sea at dawn: 0 under, 1 fully up.
+// The dawn is short and violent: up out of the sea in a few seconds, and it stays up,
+// fighting her, until the sun drives it down.
 export function revealRise(clock) {
-  if (clock < REVEAL_AT + 5) return 0;
-  if (clock < 738) return smooth((clock - REVEAL_AT - 5) / 28);
-  if (clock < 750) return 1;
-  return 1 - smooth((clock - 750) / 10) * 0.8;
+  if (clock < REVEAL_AT) return 0;
+  const ft = finaleTime(clock);
+  return smooth((ft - 1) / 5) * (1 - smooth((ft - (FINALE_SECONDS - 12)) / 10) * 0.9);
 }
 
 export function revealEye(clock) {
-  if (clock < 739) return 0;
-  if (clock < 749) return smooth((clock - 739) / 4);
-  return 1 - smooth((clock - 749) / 2);
+  if (clock < REVEAL_AT) return 0;
+  const ft = finaleTime(clock);
+  return smooth((ft - 6) / 1.5) * (1 - smooth((ft - (FINALE_SECONDS - 12)) / 3));
 }
 
 // ───────────────────────────── helpers ─────────────────────────────
@@ -636,6 +647,131 @@ const EVENTS = {
     },
   },
 
+  // Something tears the side out of a hold. No prop can close a hole that size: the crew
+  // must get out and seal the whole hold from the deck, or the sea goes on through the
+  // bulkheads into the next ones and takes her down.
+  torn: {
+    weight: [0, 0.4, 1, 0.8],
+    cooldown: 700,
+    max: 1,
+    when: (state) => state.clock > 220 && Object.keys(HOLD_HATCH).some((id) => !state.systems.sealed?.[id]),
+    start(state, ev) {
+      const s = state.systems;
+      const options = Object.keys(HOLD_HATCH).filter((id) => !s.sealed?.[id] && !s.breaches.some((b) => b.torn && b.comp === id));
+      const breach = options.length ? addBreach(state, pick(state, options), 3.4, "torn") : null;
+      if (!breach) {
+        ev.done = true;
+        return;
+      }
+      breach.torn = true;
+      ev.comp = breach.comp;
+      ev.breach = breach.id;
+      ev.seal = 0;
+      state.events.push({ type: "shake", amount: 4.5 });
+      state.events.push({ type: "sea", severity: 9, beam: 0.6 });
+      state.ship.rollVel += 0.22;
+      sound(state, "limb-slam", breach.x, breach.y);
+      sound(state, "roar", breach.x, -8);
+      const name = getCompartment(ev.comp).name;
+      log(state, `Something has torn the side of the ${name} open like a tin. The sea is roaring in faster than any pump can take it. Get everyone out and seal the hold, or it will take the next ones with it.`, 3);
+      omen(state, 0.08);
+    },
+    step(state, ev) {
+      const s = state.systems;
+      if (!s.breaches.some((b) => b.id === ev.breach)) {
+        ev.done = true;
+        return;
+      }
+      const c = getCompartment(ev.comp);
+      if (!ev.spilling && waterLevel(s, c) > FLOORS.tween) {
+        ev.spilling = true;
+        log(state, `The ${c.name} is full to the 'tween deck and the bulkheads either side are going. Seal it, now.`, 3);
+      }
+    },
+    actions(state, player, ev) {
+      const s = state.systems;
+      const hatch = HATCHES.find((h) => h.id === HOLD_HATCH[ev.comp]);
+      if (Math.abs(player.y - FLOORS.main) > 0.01 || player.x < hatch.x0 - 0.8 || player.x > hatch.x1 + 0.8) return [];
+      const c = getCompartment(ev.comp);
+      const inside = Object.values(state.players).filter((p) => !p.away && compartmentAt(p.x, p.y)?.id === ev.comp);
+      return [{
+        id: `seal-${ev.id}`, kind: "hold", enabled: !inside.length, progress: ev.seal,
+        label: `Seal off the ${c.name}`,
+        hint: inside.length ? `${inside.map((p) => p.name).join(" and ")} ${inside.length > 1 ? "are" : "is"} still down there` : "Batten the hatch and shore the bulkheads. The hold is lost; the ship need not be.",
+        run(dt) {
+          ev.seal = Math.min(1, ev.seal + dt / 9);
+          if (ev.seal < 1) return;
+          s.sealed ??= {};
+          s.sealed[ev.comp] = true;
+          s.hatches[hatch.id] = 1;
+          ev.done = true;
+          sound(state, "door", (hatch.x0 + hatch.x1) / 2, FLOORS.main);
+          log(state, `The ${c.name} is sealed off. Whatever is in there now stays in there.`, 1);
+        },
+      }];
+    },
+    alerts(state, ev) {
+      const s = state.systems;
+      const c = getCompartment(ev.comp);
+      const hatch = HATCHES.find((h) => h.id === HOLD_HATCH[ev.comp]);
+      const spilling = waterLevel(s, c) > FLOORS.tween;
+      return [alert(3, `story-${ev.id}`, `Torn open · ${c.name}${ev.seal > 0 ? ` · sealing ${Math.round(ev.seal * 100)}%` : ""}`,
+        spilling ? "Full, and pouring through the bulkheads into the next holds" : "Too big to shore. Filling fast",
+        `Get everyone out, then seal it at the ${HATCH_NAME[hatch.id].toLowerCase()} (main deck)`, { x: (hatch.x0 + hatch.x1) / 2, y: FLOORS.main })];
+    },
+  },
+
+  // Things that drink light come aboard: over the rail, or up out of a flooded hold.
+  boarding: {
+    weight: [0, 0.25, 0.9, 1.1],
+    cooldown: 420,
+    when: (state) => state.clock > 280 && !state.boarders?.length,
+    start(state) {
+      const flooded = COMPARTMENTS.some((c) => c.id !== "tunnel" && c.id !== "machinery" && state.systems.water[c.id] > 40);
+      spawnBoarders(state, Math.max(1, Math.round(crewLoad(state) * (state.clock > 550 ? 1.5 : 1))), flooded && random(state) < 0.6 ? "hold" : "rail");
+    },
+  },
+
+  // The storm right overhead, and in one flash, for a frame or two, something standing up
+  // out of the sea on the horizon, taller than the clouds. The next flash shows empty sea.
+  colossus: {
+    weight: [0, 0.5, 0.25, 0],
+    cooldown: 900,
+    max: 1,
+    start(state, ev) {
+      ev.until = state.seconds + 16;
+      ev.flashes = [5, 10.5];
+      state.story.glimpse = { kind: "colossus", from: state.seconds + 1.5, until: state.seconds + 14 };
+      log(state, "The storm is right on top of her now. The thunder comes with the lightning, no gap between.", 1);
+    },
+    weather(state, ev, w) {
+      const k = envelope(state, ev, 3);
+      w.rain = Math.max(w.rain, 0.85 * k);
+      w.wind *= 1 + 0.3 * k;
+    },
+    step(state, ev) {
+      while (ev.flashes.length && state.seconds - ev.started >= ev.flashes[0]) {
+        const first = ev.flashes.length === 2;
+        ev.flashes.shift();
+        state.story.flashAt = state.seconds;
+        state.events.push({ type: "lightning", distance: 0.15 });
+        if (first) state.events.push({ type: "colossus", seed: ev.id });
+      }
+      if (!ev.told && state.seconds - ev.started > 7.5) {
+        ev.told = true;
+        const text = "In that flash, for no longer than a blink, every soul on deck saw it: out on the horizon something stood up out of the sea, taller than the clouds, and it was turned towards her.";
+        log(state, text, 3);
+        state.events.push({ type: "beat", title: "In the lightning", text, omen: true });
+        remember(state, "In the lightning", text);
+        omen(state, 0.12);
+      }
+      if (!ev.empty && ev.flashes.length === 0) {
+        ev.empty = true;
+        log(state, "The next flash shows only empty sea.", 2);
+      }
+    },
+  },
+
   screw: {
     weight: [0, 0, 1.2, 1.2],
     cooldown: 400,
@@ -831,6 +967,7 @@ export function stepStory(state, dt, weather) {
   }
   if (story.glimpse && state.seconds > story.glimpse.until) story.glimpse = null;
   stepNarrative(state);
+  stepPeering(state, dt);
 
   const act = actOf(state.clock);
   if (act < 4) direct(state, act, weather);
@@ -842,9 +979,57 @@ export function stepStory(state, dt, weather) {
   story.dread = act < 4 ? clamp(base + story.omen, 0, 0.85) : clamp(0.8 - story.reveal * 0.2 - revealEye(state.clock) * 0.2 - Math.max(0, state.clock - 750) * 0.05, 0, 0.85);
 }
 
+// Set pieces every night has, whatever the dice say: if one has not happened by its hour,
+// the director makes it happen.
+const SET_PIECES = [
+  { at: 210, type: "pass" },
+  { at: 320, type: "colossus" },
+  { at: 440, type: "torn" },
+  { at: 510, type: "boarding" },
+  { at: 610, type: "pass" },
+];
+
+// Whoever keeps watch at a porthole is shown something. Not always the same thing.
+function stepPeering(state, dt) {
+  const story = state.story;
+  for (const player of Object.values(state.players)) {
+    if (!player.peering || player.away) {
+      player.peerT = 0;
+      continue;
+    }
+    player.peerT = (player.peerT ?? 0) + dt;
+    if (player.peerT < 2.5 || state.seconds < (story.peerNext ?? 0) || story.glimpse || state.clock < 40 || state.clock >= REVEAL_AT) continue;
+    const faces = story.count.face ?? 0;
+    const face = state.clock > 140 && (faces === 0 || random(state) < 0.35) && state.seconds > (story.faceNext ?? 0);
+    if (face) {
+      story.count.face = faces + 1;
+      story.faceNext = state.seconds + 240;
+      story.peerNext = state.seconds + 25;
+      state.events.push({ type: "face", player: player.id, kind: faces % 2 });
+      omen(state, 0.05);
+      remember(state, "At the glass", `${player.name} was at a porthole when something outside pressed its face to the glass.`);
+    } else {
+      story.peerNext = state.seconds + 60 + random(state) * 40;
+      story.glimpse = random(state) < 0.55 || state.clock < 150
+        ? { kind: "shadow", close: random(state) < 0.5, from: state.seconds, until: state.seconds + 14 }
+        : { kind: "pass", from: state.seconds, until: state.seconds + 20, dir: random(state) < 0.5 ? -1 : 1 };
+      sound(state, story.glimpse.kind === "pass" ? "leviathan-near" : "groan", player.x, -8);
+    }
+  }
+}
+
 function direct(state, act, weather) {
   const story = state.story;
   if (state.seconds < story.nextAt) return;
+  story.setPiece ??= 0;
+  while (story.setPiece < SET_PIECES.length && state.clock >= SET_PIECES[story.setPiece].at) {
+    const piece = SET_PIECES[story.setPiece++];
+    const due = piece.type === "pass" ? (story.count.pass ?? 0) < (piece.at > 400 ? 2 : 1) : !story.count[piece.type];
+    if (!due || story.active.some((ev) => ev.type === piece.type) || EVENTS[piece.type].when?.(state, weather) === false) continue;
+    startEvent(state, piece.type, weather);
+    story.nextAt = state.seconds + ACTS[act].gap * 0.6;
+    return;
+  }
   // Give the crew room to breathe when the ship is already in serious trouble
   const serious = shipReport(state).filter((a) => a.severity >= 3).length;
   if (serious >= 3 && random(state) < 0.8) {
@@ -872,39 +1057,21 @@ function direct(state, act, weather) {
 
 function stepReveal(state, weather) {
   const story = state.story;
-  const clock = state.clock;
-  story.reveal = revealRise(clock);
-  const stage = story.revealStage ?? 0;
-  if (stage < 1) {
+  story.reveal = revealRise(state.clock);
+  if ((story.revealStage ?? 0) < 1) {
+    // The night's lesser troubles give way to the one that matters
     story.revealStage = 1;
     for (const ev of [...story.active]) {
-      if (ev.type === "fog" || ev.type === "knock" || ev.type === "lights" || ev.type === "bell" || ev.type === "compass" || ev.type === "blackout") {
+      if (ev.type === "fog" || ev.type === "knock" || ev.type === "lights" || ev.type === "bell" || ev.type === "compass" || ev.type === "blackout" || ev.type === "pass") {
         story.active.splice(story.active.indexOf(ev), 1);
         endEvent(state, ev, weather);
       }
     }
     story.glimpse = null;
-    log(state, "The fog is thinning into a grey dawn. Ahead of her the sea is rising: a long, smooth hill of water that does not fall.", 2);
-  } else if (stage < 2 && clock >= REVEAL_AT + 14) {
-    story.revealStage = 2;
-    sound(state, "rise", 400, 0);
-    log(state, "It is not a wave.", 3);
-  } else if (stage < 3 && clock >= 728) {
-    story.revealStage = 3;
-    story.swellAt = state.seconds + 22;
-    log(state, "Its rising has pushed up a swell as high as the mast, rolling down on her. Get her head to it!", 3);
-  } else if (stage < 4 && clock >= 740) {
-    story.revealStage = 4;
-    sound(state, "groan", 400, 100);
-    log(state, "An eye opens in it, larger than the ship. It regards the Merrow for a long while.", 2);
-  } else if (stage < 5 && clock >= 750) {
-    story.revealStage = 5;
-    log(state, "Then, without hurry, it sinks back into the deep, and the sea closes over it as if it had never been.", 1);
   }
   if (story.swellAt !== null && state.seconds >= story.swellAt) {
     story.swellAt = null;
     heavySea(state, weather, 9);
-    log(state, "The swell lifts her to the sky and drops her into the trough.", 2);
   }
 }
 

@@ -1,6 +1,48 @@
 // The first time each kind of trouble turns up, a short card says what to do about it.
 // Keyed by the alert's guide (story events) or the start of its id (ship systems).
 export const GUIDES = {
+  boarders: {
+    title: "Something aboard",
+    steps: [
+      "You cannot see it. You can see the light: lamps near it bend towards it and go dim, and where it stands is darker than the dark.",
+      "Get a rifle and cartridges from the arms locker in the captain's cabin. More cartridges can be loaded at the carpenter's bench aft, from the powder kept there.",
+      "Shoot into the dark where the light runs. Each muzzle flash shows it for an instant.",
+      "If it seizes someone, shoot it or beat it off quickly, or it drags them away.",
+    ],
+  },
+  torn: {
+    title: "A hold torn open",
+    steps: [
+      "No timber prop can close a hole that size, and the pumps cannot keep up with it.",
+      "Get everyone out of that hold.",
+      "Go to its hatch on the main deck and hold E to seal it. The hold is lost, but sealed off it cannot drag the rest of the ship down.",
+      "Left open, once it is full the sea goes on through the bulkheads into the holds either side.",
+    ],
+  },
+  dawn: {
+    title: "It has risen",
+    steps: [
+      "It cannot be killed. Hold it off until the sun is up.",
+      "Rifles are in the captain's arms locker. Shells for the forecastle gun are in the bosun's store.",
+      "Shoot the limbs it raises over the deck before they come down. Fire the gun when it charges her bow.",
+    ],
+  },
+  limb: {
+    title: "A limb over the deck",
+    steps: [
+      "A limb is arched over the ship, gathering to come down. Where it lands, plates split and the room below floods.",
+      "Shoot it from the open deck. Enough hits and it whips back into the sea.",
+      "Get out from under it.",
+    ],
+  },
+  surge: {
+    title: "It is charging",
+    steps: [
+      "It is coming straight at her bow. Rammed, the forepart of her is stove in.",
+      "Carry a shell from the bosun's store up to the 4-inch gun on the forecastle head and load it.",
+      "Fire when the needle is in the marked zone. A hit drives it off.",
+    ],
+  },
   leak: {
     title: "A leak",
     steps: [
@@ -124,6 +166,15 @@ export const STATION_INFO = {
   hatch: ["Hatch cover", "Closes the opening down into a cargo hold. Loose, every wave pours water in."],
   "fight-fire": ["Fire", "Spreads to the rooms next door. The hose needs steam pressure; sand is slower."],
   bulb: ["Electric lamp", "Lights this part of the room while the dynamo runs. A burnt-out bulb leaves it dark until changed."],
+  arms: ["Arms locker", "Rifles and cartridges. Each rifle holds what you carry; nothing more is coming."],
+  "bench-load": ["Loading bench", "Powder, shot and empty cases. Slow work, but it turns powder into cartridges."],
+  shell: ["Shell racks", "Shells for the 4-inch gun on the forecastle head. Heavy: one at a time."],
+  gun: ["4-inch gun", "The only thing aboard that can make it flinch. Load a shell, then fire on the mark."],
+  struggle: ["Seized", "It has you. Fight, or be dragged away."],
+  shoot: ["Rifle", "Fires at the nearest thing you can see, or cannot."],
+  beat: ["Beat it off", "No rounds left: hit it with the rifle butt on the mark."],
+  seal: ["Hold hatch", "Batten it and shore the bulkheads. The hold is lost; the ship need not be."],
+  torn: ["Torn plating", "A hole the size of a door. Nothing you carry will close it."],
   peer: ["Porthole", "A small round window in the ship's side. Look out to see the sea around and under her."],
   "look-sounder": ["Echo sounder", "Pings the sea under her and flashes at the depth the echo comes back from. Out here it should find nothing."],
   "safety-valve": ["Safety valve", "Lets steam out when the pressure gets too high. Stuck shut, the boiler bursts at 255 psi."],

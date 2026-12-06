@@ -24,6 +24,7 @@ export const COMPARTMENTS = [
 ];
 const COMPARTMENT_BY_ID = new Map(COMPARTMENTS.map((c) => [c.id, c]));
 const HATCH_HOLD = { hatch4: "hold4", hatch3: "hold3", hatch2: "hold2", hatch1: "hold1" };
+export const HOLD_HATCH = { hold4: "hatch4", hold3: "hatch3", hold2: "hatch2", hold1: "hatch1" };
 // Named by position, stern to bow, so a player can tell where each one is.
 export const HATCH_NAME = { hatch4: "Stern hatch", hatch3: "Aft hatch", hatch2: "Fore hatch", hatch1: "Bow hatch" };
 
@@ -114,6 +115,7 @@ export function createSystems(seed = 1) {
     water: Object.fromEntries(COMPARTMENTS.map((c) => [c.id, 0])),
     rates: Object.fromEntries(COMPARTMENTS.map((c) => [c.id, 0])),
     breaches: [],
+    sealed: {},
     hatches: Object.fromEntries(HATCHES.map((h) => [h.id, 1])),
     bowStress: 0,
     fires: {},
@@ -529,6 +531,20 @@ function stepFlooding(state, dt, weather, pumpFactor) {
     const head = clamp((seaLevelAt(s, breach.x) - waterLevel(s, c)) / 1.5, 0, 1);
     s.water[c.id] += breach.rate * head * dt;
   }
+  // A hold torn open and not sealed off springs the bulkheads either side: once it is
+  // up to the 'tween deck the sea goes straight on through into the next compartments.
+  for (const breach of s.breaches) {
+    if (!breach.torn || s.sealed?.[breach.comp]) continue;
+    const c = getCompartment(breach.comp);
+    const level = waterLevel(s, c);
+    if (level < FLOORS.tween) continue;
+    for (const n of COMPARTMENTS) {
+      if (n === c || n.id === "tunnel" || (n.x1 !== c.x0 && n.x0 !== c.x1)) continue;
+      const moved = Math.min(clamp((level - waterLevel(s, n)) * 0.45, 0, 0.8) * dt, s.water[c.id]);
+      s.water[c.id] -= moved;
+      s.water[n.id] += moved;
+    }
+  }
   // Damaged hatches let rain and spray in all the time
   const awash = s.freeboard < 0.8 ? 1 + (0.8 - s.freeboard) * 3 : 1;
   for (const [id, integrity] of Object.entries(s.hatches)) {
@@ -608,7 +624,10 @@ function stepFires(state, dt) {
 export function actionsFor(state, player) {
   const s = state.systems;
   const list = [];
-  if (!s || player.mode !== "walk" || state.outcome) return list;
+  if (!s || player.mode !== "walk" || state.outcome || player.down > state.seconds) return list;
+  // Whatever is trying to kill you comes first; seized, it is all you can do
+  for (const hook of storyHooks.urgent ?? []) list.push(...hook(state, player));
+  if (player.seized) return list;
   const at = (station, range = 0.8) => Math.abs(player.y - station.y) < 0.01 && Math.abs(player.x - station.x) <= range;
   const depth = waterDepthAt(s, player.x, player.y);
 
@@ -638,6 +657,15 @@ export function actionsFor(state, player) {
   }
   for (const breach of s.breaches) {
     if (Math.abs(breach.y - player.y) > 0.01 || Math.abs(breach.x - player.x) > 1.3) continue;
+    if (breach.torn) {
+      list.push({
+        id: `torn-${breach.id}`, kind: "tap", enabled: false,
+        label: "No prop will hold this",
+        hint: "Get out and seal the hold from the main deck",
+        run() {},
+      });
+      continue;
+    }
     const tooDeep = depth > DEEP_WATER;
     const hasTimber = player.item === "timber";
     if (breach.patch >= BRACED) {
@@ -712,6 +740,7 @@ export function actionsFor(state, player) {
 
   // The night's own trouble
   for (const hook of storyHooks.actions) list.push(...hook(state, player));
+  for (const hook of storyHooks.combat ?? []) list.push(...hook(state, player));
 
   // Stations
   if (at(STATIONS.wheel)) {
@@ -1045,6 +1074,7 @@ export function shipReport(state) {
       "Stand in the room and hold the action button", { x: (room.x0 + room.x1) / 2, y: room.y });
   }
   for (const breach of s.breaches) {
+    if (breach.torn) continue; // the story's own alert speaks for it
     const c = getCompartment(breach.comp);
     const head = clamp((seaLevelAt(s, breach.x) - waterLevel(s, c)) / 1.5, 0, 1);
     add(breach.rate > 0.5 ? 3 : 2, `breach-${breach.id}`, `Leak · ${c.name} · ${(breach.rate * head * 60).toFixed(0)} t/min`,
@@ -1109,6 +1139,7 @@ export function shipReport(state) {
     if (lantern.fallen) add(0, `lantern-${lantern.x}`, `Lantern down · ${roomName(lantern.room)}`, "", "Pick it up (F)", { x: lantern.x, y: lantern.y });
   }
   for (const hook of storyHooks.alerts) alerts.push(...hook(state));
+  for (const hook of storyHooks.combatAlerts ?? []) alerts.push(...hook(state));
   alerts.sort((a, b) => b.severity - a.severity);
   return alerts;
 }

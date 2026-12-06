@@ -728,7 +728,11 @@ function updateActions(player) {
   button.style.setProperty("--progress-show", progress === null ? 0 : 1);
   $("action-hint").textContent = current?.hint ?? "";
   $("action-hint").hidden = actions.length > 1;
-  $("carrying").hidden = player.item !== "timber";
+  // What you carry: a prop, a shell, a rifle and how many rounds are left for it
+  const carried = [player.item === "timber" ? "Timber prop · take it to a leak" : player.item === "shell" ? "4-inch shell · take it to the gun on the forecastle head" : null, player.rifle ? `Rifle · ${player.rounds ?? 0} rounds` : player.rounds ? `${player.rounds} rounds, no rifle` : null].filter(Boolean).join("  ·  ");
+  $("carrying").hidden = !carried;
+  if ($("carrying").textContent !== carried) $("carrying").textContent = carried;
+  $("carrying").classList.toggle("empty", Boolean(player.rifle) && !player.rounds);
   const info = stationInfo(current);
   $("station-info").hidden = !info;
   if (info && $("station-info").dataset.key !== info[0] + info[1]) {
@@ -826,7 +830,7 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-const END_TITLES = { sunk: "She Foundered", burnt: "Lost to Fire", survived: "Dawn", ashore: "Ashore" };
+const END_TITLES = { sunk: "She Foundered", burnt: "Lost to Fire", taken: "Taken", survived: "Dawn", ashore: "Ashore" };
 let endShown = false;
 function showEnd(override = null) {
   if (endShown) return;
@@ -961,7 +965,25 @@ function playEvent(event) {
     if (event.severity >= 1 && event.text !== lastBeatText) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
     if (event.severity >= 3) sound.play("alarm");
   }
+  if (event.type === "face" && event.player === myId) {
+    renderer.faceAt = performance.now() / 1000;
+    renderer.faceKind = event.kind;
+    renderer.shake = Math.max(renderer.shake, 1.2);
+    sound.play("scare", { volume: 1.2 });
+  }
+  if (event.type === "colossus") {
+    renderer.colossusFrames = 3;
+    sound.play("scare", { volume: 0.9 });
+  }
   if (event.type === "shake") renderer.shake = Math.max(renderer.shake, event.amount);
+  if (event.type === "shot") {
+    renderer.shots.push({ ...event, at: voyage.seconds });
+    if (renderer.shots.length > 12) renderer.shots.shift();
+  }
+  if (event.type === "gunfire") {
+    renderer.gunAt = voyage.seconds;
+    if (event.hit && event.target === "surge") renderer.gunHitAt = voyage.seconds + 0.6;
+  }
   if (event.type === "sea") {
     renderer.shake = Math.max(renderer.shake, 0.15 + event.severity * 0.05 + event.beam * 0.3);
     sound.play("wave-hit", { volume: Math.min(1.4, 0.4 + event.severity * 0.15) });

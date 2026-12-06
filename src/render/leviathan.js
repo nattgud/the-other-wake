@@ -4,6 +4,7 @@
 import { hash } from "../game/world.js";
 import { KEEL_Y } from "../game/ship.js";
 import { revealEye, revealRise } from "../game/story.js";
+import { FINALE_SECONDS, finaleTime } from "../game/combat.js";
 
 const TAU = Math.PI * 2;
 export const BEAST_X = 430; // world metres ahead of the ship's midships origin
@@ -92,64 +93,48 @@ export function drawHorizonGlimpse(ctx, view, state, conditions) {
   ctx.restore();
 }
 
-// The dawn: it rises behind the ship. Background layer, world coordinates.
-export function drawLeviathan(ctx, view, state, conditions) {
-  const rise = revealRise(state.clock);
-  if (rise <= 0) return;
-  const t = state.seconds;
-  const { sky } = conditions;
-  const base = -HEIGHT * 0.18 + 0.9;
-  const height = HEIGHT * (0.12 + rise * 0.88);
-  const cx = BEAST_X;
-  const haze = sky.horizon;
-  const flesh = mixColour([14, 19, 20], haze, 0.32);
-  const rim = mixColour([60, 66, 64], haze, 0.6);
+// The dawn: it rises ahead of her and comes on. Background layer, world coordinates.
+// Its great still bulk is drawn once into an offscreen picture; only the moving parts
+// (eyes, limbs, pouring water, mist) are drawn each frame, so the dawn stays smooth.
+let beastCache = null;
 
-  ctx.save();
-  ctx.setTransform(view.bgWorldMatrix);
-  // Never quite in focus: the eye will not settle on it
-  ctx.filter = "blur(1.4px)";
-
-  // Lesser humps of the same body, much further off
-  for (const [offset, scale] of [[-1500, 0.32], [1350, 0.42], [2300, 0.2]]) {
-    const r2 = Math.max(0, rise * 1.3 - 0.3);
-    if (r2 <= 0) continue;
-    ctx.beginPath();
-    const hx = cx + offset;
-    const hh = HEIGHT * scale * Math.min(1, r2);
-    ctx.moveTo(hx - 420 * scale * 2, base);
-    for (let i = 0; i <= 40; i += 1) {
-      const u = -1 + i / 20;
-      ctx.lineTo(hx + u * 420 * scale * 2, base + Math.pow(Math.max(0, 1 - u * u), 0.7) * hh * (1 + Math.sin(u * 11 + offset) * 0.04));
-    }
-    ctx.closePath();
-    ctx.fillStyle = rgba(mixColour(flesh, haze, 0.45));
-    ctx.fill();
-  }
-
-  // The crown
-  silhouettePath(ctx, cx, base, HALF_WIDTH, height);
+function beastPicture() {
+  if (beastCache) return beastCache;
+  const k = 1.1; // pixels per metre
+  const left = -HALF_WIDTH * 1.08;
+  const top = HEIGHT * 1.55;
+  const bottom = -12;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(-left * 2 * k);
+  canvas.height = Math.ceil((top - bottom) * k);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(k, 0, 0, -k, -left * k, top * k);
+  ctx.filter = "blur(1.2px)";
+  const flesh = [12, 16, 17];
+  const rim = [46, 52, 52];
+  const base = 0;
+  const height = HEIGHT;
+  silhouettePath(ctx, 0, base, HALF_WIDTH, height);
   const body = ctx.createLinearGradient(0, base + height * 1.2, 0, base);
   body.addColorStop(0, rgba(rim));
   body.addColorStop(0.25, rgba(flesh));
   body.addColorStop(1, rgba(mixColour(flesh, [4, 8, 10], 0.5)));
   ctx.fillStyle = body;
   ctx.fill();
-
   ctx.save();
   ctx.clip();
   // Folds and strata following its shape, like the growth of something that never stopped growing
-  for (let k = 0; k < 26; k += 1) {
-    const f = 0.12 + (k / 25) * 0.86 + (hash(81, k) - 0.5) * 0.03;
-    ctx.strokeStyle = `rgba(0,0,0,${0.16 + hash(82, k) * 0.2})`;
-    ctx.lineWidth = 1.5 + hash(83, k) * 3.5;
+  for (let n = 0; n < 26; n += 1) {
+    const f = 0.12 + (n / 25) * 0.86 + (hash(81, n) - 0.5) * 0.03;
+    ctx.strokeStyle = `rgba(0,0,0,${0.16 + hash(82, n) * 0.2})`;
+    ctx.lineWidth = 1.5 + hash(83, n) * 3.5;
     let drawing = false;
     ctx.beginPath();
     for (let i = 0; i <= 120; i += 1) {
       const u = -1 + (i / 120) * 2;
-      const gap = Math.sin(u * (7 + k) + hash(84, k) * 9) > 0.55;
-      const x = cx + u * HALF_WIDTH * (0.98 - f * 0.1);
-      const y = base + crown(u) * height * f + rough(u * 2 + k) * 14;
+      const gap = Math.sin(u * (7 + n) + hash(84, n) * 9) > 0.55;
+      const x = u * HALF_WIDTH * (0.98 - f * 0.1);
+      const y = base + crown(u) * height * f + rough(u * 2 + n) * 14;
       if (gap) {
         drawing = false;
         continue;
@@ -165,58 +150,113 @@ export function drawLeviathan(ctx, view, state, conditions) {
     const u0 = hash(85, c) * 1.9 - 0.95;
     const h0 = hash(86, c) ** 1.6 * crown(u0) * 0.8;
     const patch = 8 + hash(87, c) * 26;
-    const tone = mixColour([132, 130, 112], haze, 0.35);
     for (let i = 0; i < 22; i += 1) {
       const a = hash(88 + c, i) * TAU;
       const d = hash(89 + c, i) ** 0.6 * patch;
       const r = 0.6 + hash(90 + c, i) * 2.6;
-      ctx.fillStyle = rgba(tone, 0.04 + hash(91 + c, i) * 0.12);
+      ctx.fillStyle = rgba([110, 110, 96], 0.04 + hash(91 + c, i) * 0.12);
       ctx.beginPath();
-      ctx.ellipse(cx + u0 * HALF_WIDTH + Math.cos(a) * d * 1.6, base + h0 * height + Math.sin(a) * d, r * 1.3, r, a, 0, TAU);
+      ctx.ellipse(u0 * HALF_WIDTH + Math.cos(a) * d * 1.6, base + h0 * height + Math.sin(a) * d, r * 1.3, r, a, 0, TAU);
       ctx.fill();
     }
   }
-  // Weed and long hanging growth from the brow
-  ctx.strokeStyle = rgba(mixColour([20, 30, 22], haze, 0.25), 0.8);
+  // Long hanging growth from the brow
+  ctx.strokeStyle = rgba([18, 26, 20], 0.8);
   ctx.lineWidth = 3;
   for (let i = 0; i < 40; i += 1) {
     const u = -0.55 + hash(88, i) * 0.6;
-    const x = cx + u * HALF_WIDTH;
+    const x = u * HALF_WIDTH;
     const y = base + crown(u) * height * (0.78 + hash(89, i) * 0.1);
     const len = 30 + hash(90, i) * 90;
-    const sway = Math.sin(t * 0.4 + i) * 6;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + sway, y - len * 0.5, x + sway * 1.5, y - len);
+    ctx.quadraticCurveTo(x + 4, y - len * 0.5, x + 6, y - len);
     ctx.stroke();
   }
-
-  // The eye
-  ctx.filter = "none";
-  const open = revealEye(state.clock);
-  const ex = cx - HALF_WIDTH * 0.3;
+  // The socket of the great eye, heavy folds of lid
+  const ex = -HALF_WIDTH * 0.3;
   const ey = base + crown(-0.3) * height * 0.62;
-  const rx = 62;
-  const ry = 40;
-  // Heavy folds of lid, a socket deeper than a dry dock
-  const socket = ctx.createRadialGradient(ex, ey, rx * 0.6, ex, ey, rx * 2.1);
+  const socket = ctx.createRadialGradient(ex, ey, 62 * 0.6, ex, ey, 62 * 2.1);
   socket.addColorStop(0, "rgba(0,0,0,0.55)");
   socket.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = socket;
   ctx.beginPath();
-  ctx.ellipse(ex, ey, rx * 2.1, ry * 2.2, 0, 0, TAU);
+  ctx.ellipse(ex, ey, 62 * 2.1, 40 * 2.2, 0, 0, TAU);
   ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.5)";
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(ex - rx * 1.25, ey + 4);
-  ctx.quadraticCurveTo(ex - rx * 0.2, ey + ry * 1.9, ex + rx * 1.3, ey + ry * 0.4);
-  ctx.stroke();
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(ex - rx * 1.1, ey - 6);
-  ctx.quadraticCurveTo(ex + rx * 0.1, ey - ry * 1.6, ex + rx * 1.2, ey - ry * 0.2);
-  ctx.stroke();
+  ctx.restore();
+  beastCache = { canvas, k, left, top };
+  return beastCache;
+}
+
+// Where it stands, in world metres ahead of the ship: it comes closer through the dawn,
+// lunges at her when it charges, and is driven back by a shell.
+export function beastX(state) {
+  const f = state.story?.finale;
+  if (!f) return BEAST_X;
+  const ft = finaleTime(state.clock);
+  let d = 430 - 170 * Math.min(1, Math.max(0, (ft - 7) / 20));
+  if (f.surge) d -= 150 * Math.min(1, Math.max(0, 1 - (f.surge.at - state.seconds) / 15)) ** 2;
+  d += 90 * f.recoil;
+  if (ft > FINALE_SECONDS - 12) d += (ft - (FINALE_SECONDS - 12)) * 20;
+  return 48 + d;
+}
+
+export function drawLeviathan(ctx, view, state, conditions, fx = {}) {
+  const rise = revealRise(state.clock);
+  if (rise <= 0) return;
+  const t = state.seconds;
+  const { sky } = conditions;
+  const base = -HEIGHT * 0.18 + 0.9;
+  const cx = beastX(state);
+  const haze = sky.horizon;
+  const flesh = mixColour([14, 19, 20], haze, 0.32);
+  const sink = -(1 - rise) * HEIGHT * 1.25; // rising out of the sea: the far sea covers what is still under
+  const flash = conditions.weather.lightning;
+
+  ctx.save();
+  ctx.setTransform(view.bgWorldMatrix);
+
+  // Lesser humps of the same body, much further off
+  for (const [offset, scale] of [[-1500, 0.32], [1350, 0.42], [2300, 0.2]]) {
+    const hx = cx + offset;
+    const hh = HEIGHT * scale * rise;
+    ctx.beginPath();
+    ctx.moveTo(hx - 420 * scale * 2, base);
+    for (let i = 0; i <= 40; i += 1) {
+      const u = -1 + i / 20;
+      ctx.lineTo(hx + u * 420 * scale * 2, base + Math.pow(Math.max(0, 1 - u * u), 0.7) * hh * (1 + Math.sin(u * 11 + offset) * 0.04));
+    }
+    ctx.closePath();
+    ctx.fillStyle = rgba(mixColour(flesh, haze, 0.45));
+    ctx.fill();
+  }
+
+  // The great bulk, from the picture
+  const picture = beastPicture();
+  ctx.save();
+  ctx.translate(cx + picture.left, base + sink + picture.top);
+  ctx.scale(1 / picture.k, -1 / picture.k);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(picture.canvas, 0, 0);
+  // the haze of the dawn lies over it
+  ctx.globalCompositeOperation = "source-atop";
+  ctx.restore();
+  ctx.save();
+  ctx.translate(0, sink);
+  silhouettePath(ctx, cx, base, HALF_WIDTH, HEIGHT, 60);
+  ctx.fillStyle = rgba(haze, 0.22);
+  ctx.fill();
+  if (flash > 0.05) {
+    ctx.fillStyle = `rgba(200, 210, 230, ${Math.min(0.35, flash * 0.4)})`;
+    ctx.fill();
+  }
+
+  // The eye, and then the others all over it, opening one after another
+  const open = revealEye(state.clock);
+  const ex = cx - HALF_WIDTH * 0.3;
+  const ey = base + crown(-0.3) * HEIGHT * 0.62;
+  const rx = 62;
+  const ry = 40;
   if (open > 0.01) {
     ctx.save();
     ctx.beginPath();
@@ -228,29 +268,34 @@ export function drawLeviathan(ctx, view, state, conditions) {
     iris.addColorStop(1, "rgb(60, 40, 18)");
     ctx.fillStyle = iris;
     ctx.fillRect(ex - rx, ey - ry, rx * 2, ry * 2);
-    // A slow horizontal pupil
     ctx.fillStyle = "rgb(4, 3, 2)";
     ctx.beginPath();
     ctx.ellipse(ex + Math.sin(t * 0.15) * 6, ey, rx * 0.72, 4 + 5 * open, 0, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = "rgba(255,250,230,0.5)";
-    ctx.beginPath();
-    ctx.ellipse(ex - rx * 0.35, ey + ry * 0.3 * open, 6, 3, 0, 0, TAU);
-    ctx.fill();
     ctx.restore();
   }
-  // And then the others: smaller eyes all over it, opening one after another, every one on her
+  // A shell bursting on it: fire and smoke on that hide, for a moment
+  const burst = t - (fx.gunHitAt ?? -9);
+  if (burst >= 0 && burst < 1.2) {
+    const bx = ex + 40;
+    const by = ey - 30;
+    const r = 18 + burst * 60;
+    const fire = ctx.createRadialGradient(bx, by, 0, bx, by, r);
+    fire.addColorStop(0, `rgba(255, 230, 160, ${1 - burst / 1.2})`);
+    fire.addColorStop(0.4, `rgba(255, 130, 40, ${0.8 * (1 - burst / 1.2)})`);
+    fire.addColorStop(1, "rgba(40, 30, 30, 0)");
+    ctx.fillStyle = fire;
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, TAU);
+    ctx.fill();
+  }
   for (let i = 0; i < 22; i += 1) {
     const u = -0.85 + hash(110, i) * 1.6;
     const o = Math.max(0, Math.min(1, open * 1.8 - hash(111, i) * 0.9));
     if (o < 0.03) continue;
     const sx = cx + u * HALF_WIDTH;
-    const sy = base + crown(u) * height * (0.15 + hash(112, i) * 0.55);
+    const sy = base + crown(u) * HEIGHT * (0.15 + hash(112, i) * 0.55);
     const r = 5 + hash(113, i) * 11;
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, r * 1.6, r * 1.1, 0, 0, TAU);
-    ctx.fill();
     ctx.fillStyle = `rgba(205, 190, 120, ${0.85 * o})`;
     ctx.beginPath();
     ctx.ellipse(sx, sy, r, r * 0.6 * o, (hash(114, i) - 0.5) * 0.5, 0, TAU);
@@ -260,72 +305,61 @@ export function drawLeviathan(ctx, view, state, conditions) {
     ctx.ellipse(sx + Math.sin(t * 0.3 + i) * r * 0.2, sy, r * 0.7, Math.max(0.6, r * 0.12 * o), 0, 0, TAU);
     ctx.fill();
   }
-  ctx.restore();
-  ctx.filter = "blur(1.4px)";
 
-  // Limbs, or things like limbs, rising out of the sea about its foot and slowly writhing
+  // Limbs, or things like limbs, rising out of the sea about its foot and writhing
   const limbRise = Math.max(0, Math.min(1, rise * 1.6 - 0.4));
   if (limbRise > 0) {
     ctx.fillStyle = rgba(mixColour(flesh, [2, 4, 5], 0.4), 0.95);
-    for (let k = 0; k < 11; k += 1) {
-      const fx = cx + (hash(120, k) * 2.6 - 1.3) * HALF_WIDTH;
-      const len = (90 + hash(121, k) * 220) * limbRise;
-      const w0 = 10 + hash(122, k) * 18;
-      const phase = hash(123, k) * TAU;
-      const left = [];
-      const right = [];
-      for (let s = 0; s <= 30; s += 1) {
-        const f = s / 30;
-        const sway = Math.sin(t * (0.35 + hash(124, k) * 0.3) + phase + f * 4) * 40 * f * f + Math.sin(f * 9 + phase) * 6 * f;
-        const x = fx + sway;
-        const y = base + f * len;
-        const w = w0 * (1 - f) ** 1.2 + 0.8;
-        left.push([x - w, y]);
-        right.push([x + w, y]);
-      }
+    for (let n = 0; n < 11; n += 1) {
+      const fx = cx + (hash(120, n) * 2.6 - 1.3) * HALF_WIDTH;
+      const len = (90 + hash(121, n) * 220) * limbRise;
+      const w0 = 10 + hash(122, n) * 18;
+      const phase = hash(123, n) * TAU;
       ctx.beginPath();
-      ctx.moveTo(left[0][0], left[0][1]);
-      for (const [x, y] of left) ctx.lineTo(x, y);
-      for (let s = right.length - 1; s >= 0; s -= 1) ctx.lineTo(right[s][0], right[s][1]);
+      for (let side = -1; side <= 1; side += 2) {
+        for (let sIdx = 0; sIdx <= 24; sIdx += 1) {
+          const step = side < 0 ? sIdx : 24 - sIdx;
+          const f = step / 24;
+          const sway = Math.sin(t * (0.35 + hash(124, n) * 0.3) + phase + f * 4) * 40 * f * f + Math.sin(f * 9 + phase) * 6 * f;
+          const w = (w0 * (1 - f) ** 1.2 + 0.8) * side;
+          ctx.lineTo(fx + sway + w, base - sink + f * len);
+        }
+      }
       ctx.closePath();
       ctx.fill();
     }
   }
-
-  // Rim light along the top edge from the coming sun
-  silhouettePath(ctx, cx, base, HALF_WIDTH, height);
-  ctx.strokeStyle = rgba(mixColour([240, 200, 160], haze, 0.4), 0.25 + sky.sunHeight * 1.5);
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
+  ctx.restore();
 
   // Sea-mist hanging about its foot
-  const mist = ctx.createLinearGradient(0, base + height * 0.4 + 60, 0, 0.9);
+  const mist = ctx.createLinearGradient(0, base + HEIGHT * 0.4 + 60, 0, 0.9);
   mist.addColorStop(0, rgba(haze, 0));
   mist.addColorStop(0.6, rgba(mixColour(haze, [200, 205, 210], 0.2), 0.35));
   mist.addColorStop(1, rgba(mixColour(haze, [200, 205, 210], 0.2), 0.8));
   ctx.fillStyle = mist;
-  ctx.fillRect(cx - HALF_WIDTH * 3, 0.9, HALF_WIDTH * 6, base + height * 0.4 + 60);
+  ctx.fillRect(cx - HALF_WIDTH * 3, 0.9, HALF_WIDTH * 6, base + HEIGHT * 0.4 + 60);
 
   // Whole seas pour off it as it rises
-  const pouring = Math.max(0, Math.min(1, (1 - rise) * 2.2 + 0.25)) * (state.clock < 750 ? 1 : 0.6);
+  const pouring = Math.max(0, Math.min(1, (1 - rise) * 2.2 + 0.3));
   ctx.lineCap = "round";
   ctx.setLineDash([18, 26]);
-  for (let i = 0; i < 90; i += 1) {
-    const u = -0.97 + (i / 89) * 1.94 + (hash(91, i) - 0.5) * 0.01;
-    const top = base + crown(u) * height * (0.55 + hash(92, i) * 0.4);
+  for (let i = 0; i < 60; i += 1) {
+    const u = -0.97 + (i / 59) * 1.94 + (hash(91, i) - 0.5) * 0.01;
+    const top = base + sink + crown(u) * HEIGHT * (0.55 + hash(92, i) * 0.4);
+    if (top < 0.9) continue;
     const x = cx + u * HALF_WIDTH + (hash(93, i) - 0.5) * 8;
     ctx.lineDashOffset = -t * (40 + hash(94, i) * 30);
     ctx.strokeStyle = `rgba(215, 225, 230, ${(0.12 + hash(95, i) * 0.25) * pouring})`;
     ctx.lineWidth = 1.5 + hash(96, i) * 4;
     ctx.beginPath();
     ctx.moveTo(x, top);
-    ctx.lineTo(x + u * 6, base);
+    ctx.lineTo(x + u * 6, 0.9);
     ctx.stroke();
   }
   ctx.setLineDash([]);
   // Foam where it breaks the surface
-  ctx.fillStyle = `rgba(220, 228, 232, ${0.35 * pouring + 0.1})`;
-  for (let i = 0; i < 70; i += 1) {
+  ctx.fillStyle = `rgba(220, 228, 232, ${0.35 * pouring + 0.15})`;
+  for (let i = 0; i < 50; i += 1) {
     const u = -1.1 + hash(97, i) * 2.2;
     ctx.beginPath();
     ctx.ellipse(cx + u * HALF_WIDTH, 0.9 + hash(98, i) * 4, 10 + hash(99, i) * 40, 2 + hash(100, i) * 4, 0, 0, TAU);
@@ -602,6 +636,37 @@ export function drawPasserBelow(ctx, state, emissive = false) {
       ctx.stroke();
     }
     ctx.filter = "none";
+  }
+  // Its hide carries its own cold light: pale blotches in rows down its length, and a
+  // slow pulse of brightness that runs from its head to the end of it, over and over.
+  const pulseAt = ((t * 0.32) % 1.5) - 0.25;
+  const band = (u) => Math.exp(-(((u - pulseAt) * 9) ** 2));
+  for (let i = 0; i < 260; i += 1) {
+    const u = hash(440, i) * 0.97;
+    const g = girth(u);
+    if (g < 0.12) continue;
+    const depth = hash(441, i);
+    const y = back(u) - 0.6 - depth * (back(u) - belly(u)) * 0.85;
+    const size = (0.5 + hash(442, i) * 1.8) * (0.5 + g);
+    const glow = (0.35 + band(u) * 0.9) * (1 - depth * 0.5);
+    ctx.fillStyle = emissive ? `rgba(0, ${Math.round(95 * glow * fade)}, 0, 1)` : `rgba(${150 + Math.round(depth * 30)}, ${185 + Math.round(depth * 20)}, 175, ${0.55 * fade})`;
+    ctx.beginPath();
+    ctx.ellipse(xAt(u), y, size * 1.6, size * 0.55, (hash(443, i) - 0.5) * 0.5, 0, TAU);
+    ctx.fill();
+  }
+  // Long lines of light down its flank, like the lateral line of a fish the size of a town
+  ctx.lineCap = "round";
+  for (let row = 0; row < 3; row += 1) {
+    ctx.beginPath();
+    for (let i = 0; i <= 90; i += 1) {
+      const u = 0.02 + (i / 90) * 0.9;
+      const y = back(u) - 1.2 - (back(u) - belly(u)) * (0.2 + row * 0.22);
+      if (i) ctx.lineTo(xAt(u), y);
+      else ctx.moveTo(xAt(u), y);
+    }
+    ctx.strokeStyle = emissive ? `rgba(0, ${Math.round(70 * fade)}, 0, 1)` : `rgba(190, 225, 210, ${0.5 * fade})`;
+    ctx.lineWidth = 0.35 - row * 0.08;
+    ctx.stroke();
   }
   // Pores along its flank, opening and closing
   for (let i = 0; i < 110; i += 1) {

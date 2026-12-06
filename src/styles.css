@@ -361,6 +361,7 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
   border: 1px solid var(--line);
 }
 #carrying[hidden] { display: none; }
+#carrying.empty { color: #ff8a6a; }
 .action.primary { position: relative; }
 .action.primary::after {
   content: "";

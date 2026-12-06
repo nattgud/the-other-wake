@@ -108,13 +108,15 @@ test("fog ignored long enough stoves her in or brushes past", () => {
 
 test("it rises at dawn and the night ends survived", () => {
   assert.equal(revealRise(700), 0);
-  assert.ok(revealRise(725) > 0.2 && revealRise(725) < 1);
-  assert.equal(revealRise(745), 1);
+  // Up out of the sea in a few seconds of the dawn, not minutes
+  const at = (seconds) => 705 + (seconds * 55) / 200;
+  assert.ok(revealRise(at(3.5)) > 0.2 && revealRise(at(3.5)) < 1);
+  assert.equal(revealRise(at(30)), 1);
   const { state } = voyage();
   state.clock = 759.5;
   hold(state, 10);
   assert.equal(state.outcome?.type, "survived");
-  assert.match(state.outcome.reason, /let her go/);
+  assert.match(state.outcome.reason, /sun/);
 });
 
 test("story actions reach the ship's action list", () => {

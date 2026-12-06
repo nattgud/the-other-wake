@@ -12,12 +12,14 @@ import {
 import { NIGHT_END, clamp, getSky, getWeather, lightningFlash, lightningStrikesBetween, seaHeight } from "./world.js";
 import { actionsFor, beamFactor, createSystems, pickAction, stepSystems, waterDepthAt } from "./systems.js";
 import { applyStoryWeather, createStory, stepStory } from "./story.js";
+import { FINALE_SECONDS, stepCombat } from "./combat.js";
+import { REVEAL_AT } from "./world.js";
 
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 export const MAX_HUNG_LANTERNS = 12;
 
 // Real minutes the whole night takes, by setting. The ship's clock runs 18:00 → 06:40.
-export const VOYAGE_LENGTHS = { short: 45, standard: 90, long: 120 };
+export const VOYAGE_LENGTHS = { short: 45, standard: 90, long: 120, epic: 210 };
 const NIGHT_MINUTES = 760;
 
 const WALK_SPEED = 1.9;
@@ -39,6 +41,7 @@ export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "s
     lanterns: [],
     systems: createSystems(seed),
     story: createStory(),
+    boarders: [],
     outcome: null,
     log: [{ clock: startMinutes, text: "The evening watch begins. The glass is falling.", severity: 0 }],
     events: [],
@@ -75,6 +78,10 @@ export function addWatchkeeper(state, id, name = "Watchkeeper") {
     looking: null,
     peering: null,
     item: null,
+    rifle: false,
+    rounds: 0,
+    down: 0,
+    seized: null,
     selected: null,
     working: null,
   };
@@ -130,7 +137,9 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1, predict = fal
     state.outcome.age = (state.outcome.age ?? 0) + dt;
   } else {
     // Time warp only hurries the clock; the ship's own troubles run in real seconds.
-    state.clock = Math.min(NIGHT_MINUTES, state.clock + (dt * timeScale(state) * timeWarp) / 60);
+    // The dawn runs on its own short, fixed clock, however long the night was
+    const rate = state.clock >= REVEAL_AT ? ((NIGHT_END - REVEAL_AT) / FINALE_SECONDS) * 60 : timeScale(state);
+    state.clock = Math.min(NIGHT_MINUTES, state.clock + (dt * rate * timeWarp) / 60);
   }
 
   const weather = applyStoryWeather(state, getWeather(state.clock, state.seed));
@@ -144,8 +153,9 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1, predict = fal
   }
   stepSystems(state, dt, weather);
   stepStory(state, dt, weather);
+  stepCombat(state, dt, weather);
   if (!state.outcome && state.clock >= NIGHT_END) {
-    state.outcome = { type: "survived", clock: state.clock, reason: "It looked at her, and let her go. The Merrow is still afloat." };
+    state.outcome = { type: "survived", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat." };
     state.log.push({ clock: state.clock, text: "Full daylight. An empty sea, and she is still afloat.", severity: 0 });
   }
   stepShipMotion(state, dt, weather);
@@ -157,7 +167,7 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1, predict = fal
     const input = inputs[player.id] ?? {};
     if (player.away) continue;
     // A guest walks on their own screen and tells us where they are.
-    if (!(input.pose && applyPose(player, input.pose))) stepPlayer(state, player, input, dt);
+    if (player.seized || player.down > state.seconds || !(input.pose && applyPose(player, input.pose))) stepPlayer(state, player, input, dt);
     stepActions(state, player, input, dt);
     if (input.lantern) {
       input.lantern = false;
@@ -217,6 +227,11 @@ function stepShipMotion(state, dt, weather) {
 }
 
 function stepPlayer(state, player, input, dt) {
+  // Seized by something, or knocked flat: no walking anywhere
+  if (player.seized || player.down > state.seconds) {
+    player.vx = 0;
+    return;
+  }
   const moveX = clamp(Number(input.moveX) || 0, -1, 1);
   const moveY = clamp(Number(input.moveY) || 0, -1, 1);
   if (player.mode === "climb") {
