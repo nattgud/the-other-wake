@@ -19,7 +19,9 @@ export const SAVE_VERSION = 13;
 export const MAX_HUNG_LANTERNS = 12;
 
 // Real minutes the whole night takes, by setting. The ship's clock runs 18:00 → 06:40.
-export const VOYAGE_LENGTHS = { short: 45, standard: 90, long: 120, epic: 210 };
+// The game is one whole night, played in about four hours. The shorter lengths exist only
+// for tests and quick checks during development.
+export const VOYAGE_LENGTHS = { night: 240, short: 45, standard: 90, long: 120 };
 const NIGHT_MINUTES = 760;
 
 const WALK_SPEED = 1.9;
@@ -29,7 +31,7 @@ const STAIR_SPEED = 2.1;
 const GRAB_RANGE = 0.75;
 const INTERACT_RANGE = 1.1;
 
-export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "standard", startMinutes = 0 } = {}) {
+export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "night", startMinutes = 0 } = {}) {
   return {
     version: SAVE_VERSION,
     seed,
@@ -115,7 +117,7 @@ export function removeWatchkeeper(state, id) {
 }
 
 export function timeScale(state) {
-  return NIGHT_MINUTES / (VOYAGE_LENGTHS[state.length] ?? VOYAGE_LENGTHS.standard);
+  return NIGHT_MINUTES / (VOYAGE_LENGTHS[state.length] ?? VOYAGE_LENGTHS.night);
 }
 
 export function getConditions(state) {

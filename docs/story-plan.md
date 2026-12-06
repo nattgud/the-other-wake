@@ -1,6 +1,9 @@
 # The Other Wake: long-term story plan
 
-The goal is a voyage of several hours, so the night needs an arc that keeps escalating.
+The game is a single-player story: one whole night aboard the Merrow, played in about
+four hours, with a save to come back to. Co-op is optional: friends can drop in to a
+player's night when that player opens it to them, but the story, pacing and balance are
+built for one player first. The night needs an arc that keeps escalating.
 The horror should be blatant and keep getting worse. Every act should leave the ship
 visibly more damaged, darker and stranger than the act before.
 
@@ -27,10 +30,10 @@ visibly more damaged, darker and stranger than the act before.
   - the bench turns powder into rounds slowly;
   - later, powder can be found or salvaged (e.g. signal rockets broken down for powder).
 
-## The acts, at "The whole night" length (~3½ hours)
+## The acts (one whole night, played in about four hours)
 
-The clock is 18:00 to 06:40. Event pacing is in real seconds, so a longer night gets
-more trouble, not slower trouble. Set pieces are pinned to the clock so every night has them.
+The clock runs 18:00 to 06:40. Event pacing is in real seconds and set pieces are pinned
+to the clock, so every night has them.
 
 | Clock | Act | Set piece (guaranteed) | Also in this act |
 |---|---|---|---|

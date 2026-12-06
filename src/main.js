@@ -25,13 +25,12 @@ const canvas = $("scene");
 const renderer = new Renderer(canvas);
 const sound = new SoundSystem();
 
-const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, length: "standard", name: "", guides: {}, ...readJSON(SETTINGS_KEY) };
+const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, name: "", guides: {}, ...readJSON(SETTINGS_KEY) };
 renderer.setZoom(settings.zoom);
 for (const kind of ["master", "music", "effects"]) sound.volumes[kind] = settings[kind];
-$("length-select").value = settings.length;
 
 // A calm evening voyage plays behind the title screen.
-let voyage = createVoyage({ seed: 1924, length: settings.length });
+let voyage = createVoyage({ seed: 1924 });
 addWatchkeeper(voyage, PLAYER_ID);
 voyage.players[PLAYER_ID].x = 31;
 voyage.players[PLAYER_ID].y = 2.6;
@@ -77,10 +76,6 @@ $("briefing-go").addEventListener("click", () => {
   startVoyage(false);
 });
 $("continue-button").addEventListener("click", () => startVoyage(true));
-$("length-select").addEventListener("change", (event) => {
-  settings.length = event.target.value;
-  saveSettings();
-});
 $("pause-button").addEventListener("click", () => setPaused(true));
 $("resume-button").addEventListener("click", () => setPaused(false));
 $("quit-button").addEventListener("click", () => {
@@ -128,7 +123,7 @@ async function startVoyage(resume) {
   if (resume && isValidVoyage(stored)) {
     voyage = stored;
   } else {
-    voyage = createVoyage({ length: settings.length });
+    voyage = createVoyage();
     addWatchkeeper(voyage, PLAYER_ID, playerName());
   }
   voyage.events = [];
