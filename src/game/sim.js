@@ -73,6 +73,7 @@ export function addWatchkeeper(state, id, name = "Watchkeeper") {
     stride: 0,
     room: "wheelhouse",
     looking: null,
+    peering: null,
     item: null,
     selected: null,
     working: null,
@@ -226,6 +227,7 @@ function stepPlayer(state, player, input, dt) {
   const room = player.mode === "climb" ? roomContaining(player.x, player.y + 0.3) : roomAt(player.x, player.y);
   if (room) player.room = room.id;
   if (player.looking && Math.abs(player.looking.x - player.x) > INTERACT_RANGE * 1.6) player.looking = null;
+  if (player.peering && (player.mode !== "walk" || Math.abs(player.peering.x - player.x) > 0.7 || Math.abs(player.peering.y - player.y) > 0.01)) player.peering = null;
 }
 
 const POSE_KEYS = ["x", "y", "vx", "facing", "mode", "connector", "t", "stride", "room"];

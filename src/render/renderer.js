@@ -39,6 +39,8 @@ export class Renderer {
     this.crank = 0;
     this.shake = 0;
     this.pull = 0;
+    this.peer = 0;
+    this.deep = 0;
     this.tint = layer(2048, 420);
     this.size = { width: 0, height: 0 };
   }
@@ -95,8 +97,22 @@ export class Renderer {
     // Big moments pull the camera back so you can see them coming: the great sea
     // rolling down on her, or something passing the hull when the sea breaks in.
     const wave = rogueWave(state);
+    // Something passing under her: for a few seconds the camera sinks to the keel to show it.
+    const glimpse = state.story?.glimpse;
+    const passing = glimpse?.kind === "shadow" && state.seconds - glimpse.from > 1.5 && state.seconds - glimpse.from < (glimpse.close ? 10 : 8);
+    // At a porthole, look out and down into the sea
+    const peering = me?.peering && me.mode === "walk";
+    this.peer += ((peering ? 1 : 0) - this.peer) * (1 - Math.exp(-realDt * (peering ? 1.2 : 2.5)));
     let pullTo = 0;
+    let deep = 0;
     if (wave && wave.toGo < 16 && wave.toGo > -4) pullTo = 1;
+    else if (peering) {
+      pullTo = 0.8;
+      deep = 1;
+    } else if (passing) {
+      pullTo = 0.6;
+      deep = 0.85;
+    }
     else if (state.systems.breaches.some((b) => b.at !== undefined && state.seconds - b.at < 5 && state.seconds >= b.at)) pullTo = 0.45;
     else if (state.systems.lastSea && state.seconds - state.systems.lastSea.at < 2.5 && state.systems.lastSea.severity > 7) pullTo = 0.35;
     this.pull += (pullTo - this.pull) * (1 - Math.exp(-realDt * (pullTo > this.pull ? 1.4 : 0.8)));
@@ -105,6 +121,11 @@ export class Renderer {
       const middle = wave ? (shipToWorld.transformPoint(new DOMPoint(48, 0)).x + Math.min(wave.x, 175)) / 2 : target.x;
       target.x += (middle - target.x) * p * (wave ? 1 : 0);
       target.y += ((wave ? 3 : -2) - target.y) * p * (wave ? 1 : 0.5);
+    }
+    this.deep += (deep - this.deep) * (1 - Math.exp(-realDt * 1.2));
+    if (this.deep > 0.01 && cine === 0) {
+      // Down past the keel, into the dark water under her
+      target.y += (-11 - target.y) * smoothstep(this.deep);
     }
     if (!this.focus || Math.hypot(this.focus.x - target.x, this.focus.y - target.y) > 30) this.focus = { x: target.x, y: target.y };
     const follow = 1 - Math.exp(-realDt * 4.5);
@@ -162,7 +183,9 @@ export class Renderer {
     // At night the deck is near black: you see the ship against the sky, and only
     // what a light falls on. Indoors there is no light at all but what you bring.
     const night = sky.darkness;
-    const ambient = sky.ambient.map((v) => v * (1 - night * 0.55));
+    // Never wholly black: a faint grey glimmer off the sea and sky lets you just make out shapes
+    const floor = [0.022, 0.028, 0.04];
+    const ambient = sky.ambient.map((v, i) => Math.max(v * (1 - night * 0.55), floor[i]));
     const indoor = sky.ambient.map((v, i) => (0.004 + v * 0.05) * (1 - night * 0.6) + (i === 2 ? 0.002 : 0));
     this.compositor.render({
       background: this.layers.bg.canvas,
@@ -178,6 +201,7 @@ export class Renderer {
       time: state.seconds,
       grain: 0.035 + sky.darkness * 0.02,
       vignette: 0.75 + sky.darkness * 0.5,
+      peer: smoothstep(this.peer),
       dread: state.story?.dread ?? 0,
       screenToShip: new Float32Array([inverse.a, inverse.b, 0, inverse.c, inverse.d, 0, inverse.e, inverse.f, 1]),
       lights,

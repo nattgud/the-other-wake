@@ -1,14 +1,14 @@
 // Draws the world into the three layers the lighting compositor combines.
 // Ship drawing happens in ship-local metres with y up (the canvas transform handles it).
 
-import { CONNECTORS, DOORS, FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, BRIDGE_ROOF, LAMPS } from "../game/ship.js";
+import { CONNECTORS, DOORS, FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, BRIDGE_ROOF, LAMPS, PORTHOLE_XS } from "../game/ship.js";
 import { seaHeight, SHIP_SPEED, hash } from "../game/world.js";
 import { customImage } from "../assets/assets.js";
-import { COMPARTMENTS, STATIONS, waterLevel } from "../game/systems.js";
+import { COMPARTMENTS, STATIONS, soundingDepth, waterLevel } from "../game/systems.js";
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
-import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
+import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
 const TAU = Math.PI * 2;
 const BRASS = "#b48c3c";
@@ -95,10 +95,7 @@ const WALL_TEXTURE = {
   hold: "hold", bunker: "bunker", store: "hold", forepeak: "hold",
 };
 
-const PORTHOLES = {
-  captain: [51.2, 54.8], mess: [35.4, 37.6], galley: [42.8], saloon: [50.6, 52.5, 54.4],
-  cabins: [57.2, 60.6], focsle: [86, 88.2, 90.4, 92.6], radio: [43.2], steering: [3.2, 5.4],
-};
+const PORTHOLES = PORTHOLE_XS;
 const WINDOWS = { wheelhouse: [55.6, 56.9, 58.2, 59.4], chartroom: [53.6] };
 
 // ───────────────────────────── entry ─────────────────────────────
@@ -610,6 +607,65 @@ function drawWindow(ctx, x, y, conditions) {
   line(ctx, x - 0.3, y + 0.9, x - 0.1, y + 0.2, "rgba(255,255,255,0.12)", 0.03);
 }
 
+// The echo sounder: a black dial with a neon lamp on a spinning arm. The lamp flashes
+// once at zero as the ping goes out, and again at the depth any echo comes back from.
+const SOUNDER = { x: 52.42, y: FLOORS.bridge + 1.32, r: 0.2 };
+
+function sounderFlashes(state) {
+  const turn = (state.seconds * 0.8) % 1;
+  const arm = Math.PI * 0.5 - turn * TAU;
+  const flashes = [{ angle: Math.PI * 0.5, strength: 0.35 }];
+  const depth = soundingDepth(state);
+  if (depth !== null) {
+    const u = Math.min(1, Math.log1p(depth) / Math.log1p(250));
+    flashes.push({ angle: Math.PI * 0.5 - u * TAU * 0.85, strength: 1 });
+  }
+  return flashes.map((flash) => {
+    let d = Math.abs(((arm - flash.angle) % TAU + TAU) % TAU);
+    d = Math.min(d, TAU - d);
+    return { ...flash, on: flash.strength * Math.exp(-d * d * 18) };
+  }).concat([{ arm, on: 0 }]);
+}
+
+function drawSounder(ctx, state, emissive) {
+  const { x, y, r } = SOUNDER;
+  const flashes = sounderFlashes(state);
+  if (emissive) {
+    for (const flash of flashes) {
+      if (flash.on < 0.05) continue;
+      ctx.fillStyle = `rgb(0,${Math.round(255 * flash.on)},0)`;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(flash.angle) * r * 0.78, y + Math.sin(flash.angle) * r * 0.78, 0.045, 0, TAU);
+      ctx.fill();
+    }
+    return;
+  }
+  rect(ctx, x - 0.26, y - 0.3, x + 0.26, y + 0.26, DARKWOOD);
+  circle(ctx, x, y, r + 0.025, BRASS);
+  circle(ctx, x, y, r, "#0b0c0d");
+  for (let i = 0; i <= 10; i += 1) {
+    const a = Math.PI * 0.5 - (i / 10) * TAU * 0.85;
+    line(ctx, x + Math.cos(a) * r * 0.88, y + Math.sin(a) * r * 0.88, x + Math.cos(a) * r * 0.97, y + Math.sin(a) * r * 0.97, "#8a8270", 0.012);
+  }
+  const arm = flashes[flashes.length - 1].arm;
+  line(ctx, x, y, x + Math.cos(arm) * r * 0.7, y + Math.sin(arm) * r * 0.7, "#3a3c3e", 0.02);
+  for (const flash of flashes) {
+    if (flash.on < 0.05) continue;
+    const fx = x + Math.cos(flash.angle) * r * 0.78;
+    const fy = y + Math.sin(flash.angle) * r * 0.78;
+    const glow = ctx.createRadialGradient(fx, fy, 0, fx, fy, 0.16);
+    glow.addColorStop(0, `rgba(255, 120, 40, ${flash.on})`);
+    glow.addColorStop(1, "rgba(255, 90, 20, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 0.16, 0, TAU);
+    ctx.fill();
+    circle(ctx, fx, fy, 0.04, `rgba(255, 190, 120, ${flash.on})`);
+  }
+  // Brass label plate
+  rect(ctx, x - 0.12, y - 0.28, x + 0.12, y - 0.23, BRASS);
+}
+
 function drawTunnelArch(ctx, room) {
   // Arch ribs every few frames give the vaulted look of the shaft tunnel.
   const top = room.ceil;
@@ -649,7 +705,7 @@ const ROOM_PROPS = {
     line(ctx, 55.3, room.ceil, 55.3, y + 1.4, BRASS, 0.08);
     rect(ctx, 55.2, y + 1.35, 55.4, y + 1.5, BRASS);
   },
-  chartroom(ctx, room) {
+  chartroom(ctx, room, textures, time, conditions, state) {
     const y = room.y;
     rect(ctx, 52.5, y + 0.95, 54.8, y + 1.05, DARKWOOD);
     rect(ctx, 52.6, y, 54.7, y + 0.95, "#4f2e1d");
@@ -660,6 +716,7 @@ const ROOM_PROPS = {
     rect(ctx, 52.2, y + 1.6, 53.2, y + 1.65, DARKWOOD);
     for (let b = 0; b < 8; b += 1) rect(ctx, 52.25 + b * 0.115, y + 1.65, 52.33 + b * 0.115, y + 1.9 + (b % 3) * 0.04, ["#5a1e18", "#233a2a", "#2a2c4a", "#6b4a20"][b % 4]);
     rect(ctx, 54.3, y + 1.09, 54.6, y + 1.3, DARKWOOD);
+    drawSounder(ctx, state, false);
   },
   radio(ctx, room, textures, time) {
     const y = room.y;
@@ -1329,6 +1386,7 @@ function drawSea(ctx, view, state, conditions, fx) {
   water.addColorStop(1, "rgba(1,4,7,1)");
   ctx.fillStyle = water;
   ctx.fill();
+  drawPlankton(ctx, view, state);
   drawShadowBelow(ctx, state);
   ctx.setTransform(view.shipMatrix);
   drawLightsBelow(ctx, state);
@@ -1438,6 +1496,7 @@ function drawMask(mask, view, state, conditions, fx) {
   drawLightsBelow(ctx, state, true);
   ctx.save();
   ctx.setTransform(new DOMMatrix().scaleSelf(mask.canvas.width / view.width, mask.canvas.width / view.width).multiply(view.worldMatrix));
+  drawPlankton(ctx, view, state, true);
   drawShadowBelow(ctx, state, true);
   const wave = rogueWave(state);
   if (wave) drawRogueCrest(ctx, wave, (x) => seaHeight(x, time, conditions.weather.waves) + rogueHump(wave, x), time, true);
@@ -1460,6 +1519,8 @@ function drawMask(mask, view, state, conditions, fx) {
     ctx.strokeStyle = "rgb(0,255,0)";
     ctx.stroke();
   }
+  drawSounder(ctx, state, true);
+  ctx.fillStyle = "rgb(0,255,0)";
   ctx.fillRect(40.9, FLOORS.main + 0.25, 0.5, 0.07); // galley fire
   for (let v = 0; v < 3; v += 1) ctx.fillRect(41.85 + v * 0.22, FLOORS.upper + 1.85, 0.12, 0.25); // valves
   ctx.fillRect(60.12, 8.95, 0.26, 0.3); // starboard light

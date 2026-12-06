@@ -470,6 +470,12 @@ const SYNTHS = {
     noiseBurst(ctx, system, out, when, duration, "lowpass", 140, 0.6, 0.7 * volume, 4);
     noiseBurst(ctx, system, out, when + 3, duration, "bandpass", 1400, 0.4, 0.22 * volume, 6);
   },
+  ping(ctx, out, when, volume) {
+    // The echo sounder: a clean ping into the sea, and a fainter one coming back
+    tone(ctx, out, when, 1180, 1.1, 0.07 * volume, "sine", 0.002);
+    tone(ctx, out, when, 2360, 0.3, 0.012 * volume, "sine", 0.002);
+    tone(ctx, out, when + 0.42, 1172, 0.9, 0.025 * volume, "sine", 0.01);
+  },
   morse(ctx, out, when, volume) {
     // A wireless call: short and long, faint through the set's speaker
     const pattern = [1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1];

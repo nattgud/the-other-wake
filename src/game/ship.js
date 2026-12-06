@@ -134,11 +134,18 @@ export const HATCHES = [
 ];
 
 // Things that can be examined now; in later rounds they become ship systems.
+// Portholes (scuttles) in the cabin sides, by room. Their glass sits 1.55 m above the floor.
+export const PORTHOLE_XS = {
+  captain: [51.2, 54.8], mess: [35.4, 37.6], galley: [42.8], saloon: [50.6, 52.5, 54.4],
+  cabins: [57.2, 60.6], focsle: [86, 88.2, 90.4, 92.6], radio: [43.2], steering: [3.2, 5.4],
+};
+
 export const FIXTURES = [
   { id: "wheel", room: "wheelhouse", x: 57.2, label: "Wheel", look: "The wheel kicks against your palms. She is holding west-sou'west." },
   { id: "telegraph", room: "wheelhouse", x: 58.8, label: "Engine telegraph", look: "The telegraph stands at HALF AHEAD." },
   { id: "binnacle", room: "wheelhouse", x: 56.2, label: "Compass", look: "The card swings and settles. Two hundred and forty degrees." },
   { id: "whistle", room: "wheelhouse", x: 59.5, label: "Whistle lanyard", look: "You pull the lanyard.", sound: "whistle" },
+  { id: "sounder", room: "chartroom", x: 52.4, label: "Echo sounder", look: "" },
   { id: "chart", room: "chartroom", x: 53.5, label: "Chart table", look: "Pencilled noon positions march west across the chart. Somebody has circled an empty patch of sea and written nothing beside it." },
   { id: "wireless", room: "radio", x: 42.4, label: "Wireless set", look: "Static, and under it a slow, patient tapping that is not Morse." },
   { id: "logbook", room: "captain", x: 53, label: "Captain's log", look: "18:00 — Glass falling. Crew uneasy about the soundings." },

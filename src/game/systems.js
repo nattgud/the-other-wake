@@ -1,7 +1,7 @@
 // Ship systems: steam, speed, steering, electricity, flooding, fire and buoyancy.
 // Everything that can go wrong is modelled here with plain numbers, so the HUD can say
 // exactly what is wrong, how bad it is, what caused it and how to put it right.
-import { FIXTURES, FLOORS, HATCHES, ROOMS, getRoom, roomAt } from "./ship.js";
+import { FIXTURES, FLOORS, HATCHES, PORTHOLE_XS, ROOMS, getRoom, roomAt } from "./ship.js";
 import { clamp } from "./world.js";
 
 export const TELEGRAPH = [
@@ -897,6 +897,19 @@ export function actionsFor(state, player) {
     });
   }
 
+  // Portholes: press your face to the glass and look out at the sea
+  const porthole = PORTHOLES.find((entry) => Math.abs(entry.y - player.y) < 0.01 && Math.abs(entry.x - player.x) <= 0.6);
+  if (porthole) {
+    list.push({
+      id: "peer", kind: "tap", enabled: true,
+      label: player.peering ? "Step back from the porthole" : "Look out the porthole",
+      hint: "Your eyes get used to the dark. Watch the water under her",
+      run() {
+        player.peering = player.peering ? null : { x: porthole.x, y: porthole.y };
+      },
+    });
+  }
+
   // Examine whatever is here
   let fixture = null;
   for (const entry of FIXTURES) {
@@ -910,6 +923,12 @@ export function actionsFor(state, player) {
       run() {
         if (fixture.id === "whistle") s.lastWhistle = state.seconds;
         player.looking = { id: fixture.id, x: fixture.x };
+        if (fixture.id === "sounder") {
+          const depth = soundingDepth(state);
+          state.events.push({ type: "sound", name: "ping", x: fixture.x, y: player.y });
+          // Reading something under her gives warning of the next time it rises
+          if (depth !== null && depth < 40 && state.story) state.story.forewarned = true;
+        }
         state.events.push({ type: "look", player: player.id, text: describeFixture(state, fixture), fixture: fixture.id });
         if (fixture.sound) state.events.push({ type: "sound", name: fixture.sound, x: fixture.x, y: player.y });
       },
@@ -927,11 +946,41 @@ function describeFixture(state, fixture) {
       return `The telegraph stands at ${telegraphSetting(s).label}. She is making ${s.speed.toFixed(1)} knots.`;
     case "boilers":
       return `The gauge reads ${Math.round(s.pressure)} pounds. Furnaces ${s.furnaces.map((f) => `${Math.round(f * 100)}%`).join(" · ")}. ${Math.floor(s.coalPile)} shovels of coal on the plates.`;
+    case "sounder": {
+      const depth = soundingDepth(state);
+      if (depth === null) return "The neon lamp spins round the dial and never flashes: no bottom. Two miles of open water under her keel.";
+      if (depth > 40) return `A flash at ${Math.round(depth)} fathoms. The chart gives two thousand. Whatever it is, it is coming up from very deep.`;
+      if (depth > 8) return `The lamp flashes at ${Math.round(depth)} fathoms, again and again. Something wide is under her, keeping pace. You will know when it rises.`;
+      return `The lamp flashes at ${Math.max(1, Math.round(depth))} fathom${Math.round(depth) > 1 ? "s" : ""}, right under the keel. It is touching her.`;
+    }
     case "engine":
       return s.speed < 0.3 ? "The engine is stopped." : `The cranks turn over at ${Math.round(s.speed * 10.3)} revolutions.`;
     default:
       return fixture.look;
   }
+}
+
+// Every porthole aboard, by where you stand to look out of it.
+export const PORTHOLES = Object.entries(PORTHOLE_XS).flatMap(([roomId, xs]) => xs.map((x) => ({ x, y: getRoom(roomId).y, room: roomId })));
+
+// What the echo sounder in the chart room reads, in fathoms; null is "no bottom".
+// Mid-Atlantic there is no bottom it can reach, so anything it finds is not the sea floor.
+export function soundingDepth(state) {
+  const story = state.story;
+  if (!story) return null;
+  const t = state.seconds;
+  let depth = null;
+  for (const ev of story.active) {
+    let d = null;
+    if (ev.type === "scrape") d = 1.2 + Math.sin(t * 0.7) * 0.4;
+    else if (ev.type === "strike" && !ev.hit) d = Math.max(1, (ev.hitAt - t) * 1.4);
+    else if (ev.type === "soundings") d = 12 + Math.sin(t * 0.35) * 3;
+    else if (ev.type === "knock") d = 3;
+    else if (ev.type === "blackout") d = 6 + Math.sin(t * 0.5) * 2;
+    else if (ev.type === "lights") d = 160 + Math.sin(t * 0.2) * 30;
+    if (d !== null && (depth === null || d < depth)) depth = d;
+  }
+  return depth;
 }
 
 export function pickAction(player, actions) {

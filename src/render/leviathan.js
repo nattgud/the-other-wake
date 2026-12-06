@@ -279,17 +279,62 @@ export function drawLeviathan(ctx, view, state, conditions) {
   ctx.restore();
 }
 
-// Something passing far under the keel. Foreground, in the sea, world coordinates.
-export function drawShadowBelow(ctx, state, emissive = false) {
+// The body of whatever passes under the keel: where its back is, in world coordinates.
+// A close pass (the scrape) drags its back right along her bottom plating.
+function shadowBody(state) {
   const glimpse = state.story?.glimpse;
-  if (!glimpse || glimpse.kind !== "shadow") return;
-  const span = glimpse.until - glimpse.from;
-  const p = (state.seconds - glimpse.from) / span;
+  if (!glimpse || glimpse.kind !== "shadow") return null;
+  const p = (state.seconds - glimpse.from) / (glimpse.until - glimpse.from);
   const fade = Math.min(1, p * 5, (1 - p) * 5);
-  if (fade <= 0) return;
+  if (fade <= 0) return null;
   const cx = -220 + p * 520;
-  const top = KEEL_Y - 0.9;
+  const top = KEEL_Y - (glimpse.close ? 0.25 : 0.9);
   const back = (u) => top - (1 - Math.sqrt(Math.max(0, 1 - u * u))) * 18 + Math.abs(Math.sin(u * 17 + 0.4)) * 0.9 + Math.sin(u * 5) * 0.6;
+  const backAt = (x) => {
+    const u = (x - cx) / 260;
+    return Math.abs(u) >= 1 ? -Infinity : back(u);
+  };
+  return { p, fade, cx, top, back, backAt };
+}
+
+// Faint sparks of life in the black water: barely there, until something big moves
+// through them and they flare along its back, and go out where its body blots them.
+export function drawPlankton(ctx, view, state, emissive = false) {
+  const bounds = view.worldBounds;
+  if (!bounds) return;
+  const t = state.seconds;
+  const body = shadowBody(state);
+  const cell = 2.6;
+  for (let gx = Math.floor(bounds.x0 / cell) - 1; gx <= Math.ceil(bounds.x1 / cell); gx += 1) {
+    for (let gy = 1; gy <= 14; gy += 1) {
+      const id = gx * 97 + gy * 13;
+      let x = gx * cell + hash(301, id) * cell + Math.sin(t * 0.13 + id) * 0.5;
+      const y = -1.6 - (gy - 1 + hash(302, id)) * cell + Math.sin(t * 0.09 + id * 0.7) * 0.4;
+      let bright = 0.06 + 0.07 * Math.max(0, Math.sin(t * (0.25 + hash(303, id) * 0.5) + id));
+      if (body) {
+        const by = body.backAt(x);
+        if (y < by) continue; // behind its body
+        const gap = y - by;
+        if (gap < 5) {
+          const stir = (1 - gap / 5) * body.fade;
+          bright += stir * (0.55 + 0.25 * Math.sin(t * 3 + id));
+          x += Math.sin(t * 1.7 + id) * stir * 0.6;
+        }
+      }
+      const r = 0.045 + hash(304, id) * 0.04;
+      ctx.fillStyle = emissive ? `rgb(0,${Math.round(255 * Math.min(1, bright))},0)` : `rgba(150, 225, 210, ${Math.min(1, bright * 2.2)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+// Something passing under the keel. Foreground, in the sea, world coordinates.
+export function drawShadowBelow(ctx, state, emissive = false) {
+  const body = shadowBody(state);
+  if (!body) return;
+  const { fade, cx, top, back } = body;
   ctx.save();
   if (!emissive) {
     ctx.fillStyle = `rgba(0, 0, 0, ${0.6 * fade})`;

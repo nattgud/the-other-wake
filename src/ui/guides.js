@@ -84,6 +84,14 @@ export const GUIDES = {
   bell: { title: "The bell rings by itself", steps: ["While it rings, trouble comes faster.", "Go to the forecastle head and hold E to lash the clapper."] },
   strike: { title: "Something rising beneath her", steps: ["Set the engine to STOP at the telegraph in the wheelhouse, now.", "A moving ship is holed far worse when it strikes."] },
   screw: { title: "Screw fouled", steps: ["Set the engine to STOP in the wheelhouse.", "Keep the telegraph at STOP until the screw works itself free."] },
+  soundings: {
+    title: "The echo sounder",
+    steps: ["It pings the sea under her and flashes a lamp at the depth the echo comes back from.", "Out here there is no bottom to find. If it flashes, something is under her.", "Read it in the Chart Room (E). Knowing it is there gives you warning when it rises."],
+  },
+  lights: {
+    title: "Lights under the keel",
+    steps: ["Go below to a cabin with portholes: the saloon, the mess, the fo'c'sle.", "Press E at a porthole to look out at the sea under her.", "Move to step back."],
+  },
   choked: { title: "A strainer choked", steps: ["The pump draws nothing from that compartment.", "Clear it at the pump valves in the Engine Room (hold E)."] },
 };
 
@@ -114,6 +122,8 @@ export const STATION_INFO = {
   wedge: ["Leak", "The prop is in. Hammer the wedges home to stop the water."],
   hatch: ["Hatch cover", "Closes the opening down into a cargo hold. Loose, every wave pours water in."],
   "fight-fire": ["Fire", "Spreads to the rooms next door. The hose needs steam pressure; sand is slower."],
+  peer: ["Porthole", "A small round window in the ship's side. Look out to see the sea around and under her."],
+  "look-sounder": ["Echo sounder", "Pings the sea under her and flashes at the depth the echo comes back from. Out here it should find nothing."],
   "safety-valve": ["Safety valve", "Lets steam out when the pressure gets too high. Stuck shut, the boiler bursts at 255 psi."],
 };
 

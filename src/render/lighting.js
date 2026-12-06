@@ -32,6 +32,7 @@ uniform float uTime;
 uniform float uGrain;
 uniform float uVignette;
 uniform float uDread;
+uniform float uPeer;
 uniform mat3 uScreenToShip;
 uniform int uLightCount;
 uniform vec4 uLightA[${MAX_LIGHTS}]; // screen x, screen y, radius px, intensity
@@ -83,6 +84,8 @@ void main() {
   }
 
   vec3 ambient = mix(uIndoorAmbient, uSkyAmbient, outdoor);
+  // At a porthole your eyes get used to the dark outside
+  ambient += vec3(0.025, 0.04, 0.05) * uPeer * outdoor;
   ambient *= mix(1.0, 0.45, underwater);
   vec3 light = ambient + lightSum * mix(1.0, 0.55, underwater);
   vec3 lit = fg.rgb * light + fg.rgb * emissive * 1.15;
@@ -106,6 +109,18 @@ void main() {
   vec2 centred = uv - 0.5;
   float vig = 1.0 - dot(centred, centred) * (uVignette + uDread * 1.2);
   colour *= clamp(vig, 0.0, 1.0);
+
+  // Looking out through a porthole: a brass ring and thick, salt-smeared glass
+  if (uPeer > 0.001) {
+    vec2 d = (screen - uResolution * 0.5) / min(uResolution.x, uResolution.y);
+    float r = length(d);
+    float edge = smoothstep(0.40, 0.415, r);
+    float ring = edge * (1.0 - smoothstep(0.43, 0.47, r));
+    vec3 brass = vec3(0.09, 0.065, 0.03) * (0.7 + 0.6 * clamp(-d.y * 2.0 + 0.3, 0.0, 1.0));
+    vec3 framed = mix(colour * (1.0 - smoothstep(0.25, 0.41, r) * 0.45), mix(vec3(0.004), brass, ring), edge);
+    framed += vec3(0.02, 0.025, 0.03) * smoothstep(0.3, 0.0, distance(d, vec2(-0.16, -0.18))) * (1.0 - edge);
+    colour = mix(colour, framed, uPeer);
+  }
 
   float grain = hash12(gl_FragCoord.xy + fract(uTime * 7.13) * 1000.0) - 0.5;
   colour += grain * uGrain;
@@ -139,7 +154,7 @@ export class LightingCompositor {
       return texture;
     });
     this.uniforms = {};
-    for (const name of ["uResolution", "uSkyAmbient", "uIndoorAmbient", "uFlash", "uFog", "uFogColour", "uTime", "uGrain", "uVignette", "uDread", "uScreenToShip", "uLightCount", "uLightA", "uLightB", "uLightC"]) {
+    for (const name of ["uResolution", "uSkyAmbient", "uIndoorAmbient", "uFlash", "uFog", "uFogColour", "uTime", "uGrain", "uVignette", "uDread", "uPeer", "uScreenToShip", "uLightCount", "uLightA", "uLightB", "uLightC"]) {
       this.uniforms[name] = gl.getUniformLocation(this.program, name);
     }
     this.lightA = new Float32Array(MAX_LIGHTS * 4);
@@ -147,7 +162,7 @@ export class LightingCompositor {
     this.lightC = new Float32Array(MAX_LIGHTS * 4);
   }
 
-  render({ background, foreground, mask, width, height, skyAmbient, indoorAmbient, flash, fog, fogColour, time, grain, vignette, dread, screenToShip, lights }) {
+  render({ background, foreground, mask, width, height, skyAmbient, indoorAmbient, flash, fog, fogColour, time, grain, vignette, dread, peer = 0, screenToShip, lights }) {
     const gl = this.gl;
     gl.viewport(0, 0, width, height);
     gl.useProgram(this.program);
@@ -168,6 +183,7 @@ export class LightingCompositor {
     gl.uniform1f(u.uGrain, grain);
     gl.uniform1f(u.uVignette, vignette);
     gl.uniform1f(u.uDread, dread);
+    gl.uniform1f(u.uPeer, peer);
     gl.uniformMatrix3fv(u.uScreenToShip, false, screenToShip);
     const count = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < count; i += 1) {

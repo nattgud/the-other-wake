@@ -26,6 +26,8 @@ export const STORY_SPOTS = {
   wireless: { x: 42.4, y: FLOORS.upper, where: "Wireless Room" },
   bell: { x: 92, y: FLOORS.upper, where: "Forecastle Head" },
   vent: { x: 47.4, y: FLOORS.upper, where: "Boat Deck · Funnel" },
+  sounder: { x: 52.4, y: FLOORS.bridge, where: "Chart Room" },
+  porthole: { x: 52.5, y: FLOORS.main, where: "Saloon" },
 };
 
 // Acts of the night, by the ship's clock (minutes after 18:00)
@@ -179,9 +181,9 @@ const KNOCKS = [
 ];
 
 const SOUNDINGS = [
-  "The leadsman calls twelve fathoms. The chart gives two thousand. He heaves again: no bottom.",
-  "The beat of the engine comes back off something under the keel. Something wide.",
-  "Twelve fathoms again, then eight — then no bottom at all, as if whatever was there has moved.",
+  "In the chart room the echo sounder has begun to flash: twelve fathoms. The chart gives two thousand.",
+  "The echo sounder is flashing again. Its ping comes back off something under the keel. Something wide.",
+  "Twelve fathoms on the sounder, then eight, then nothing at all, as if whatever was there has moved. Then twelve again.",
 ];
 
 const MESSAGES = [
@@ -396,10 +398,20 @@ const EVENTS = {
     weight: [1.4, 0.7, 0, 0],
     cooldown: 260,
     max: SOUNDINGS.length,
-    start(state) {
+    start(state, ev) {
+      ev.until = state.seconds + 50;
       log(state, SOUNDINGS[Math.min(SOUNDINGS.length - 1, state.story.count.soundings - 1)], 1);
+      sound(state, "ping", STORY_SPOTS.sounder.x, FLOORS.bridge);
       omen(state, 0.03);
     },
+    step(state, ev) {
+      const beat = Math.floor((state.seconds - ev.started) / 6);
+      if (beat !== ev.lastPing) {
+        ev.lastPing = beat;
+        sound(state, "ping", STORY_SPOTS.sounder.x, FLOORS.bridge);
+      }
+    },
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, "Echo sounder flashing", "Something under her, where there should be two miles of water", "Read the sounder (Chart Room, behind the wheelhouse)", STORY_SPOTS.sounder)],
   },
 
   wireless: {
@@ -562,7 +574,7 @@ const EVENTS = {
       ev.until = state.seconds + 16;
       ev.marks = [4, 9, 13];
       ev.holed = [];
-      state.story.glimpse = { kind: "shadow", from: state.seconds, until: ev.until };
+      state.story.glimpse = { kind: "shadow", close: true, from: state.seconds, until: ev.until };
       sound(state, "scrape", 48, -6);
       log(state, "A long, grinding scrape runs down her bottom, from stern to bow.", 2);
     },
@@ -704,11 +716,12 @@ const EVENTS = {
     weight: [0, 0, 1, 1],
     cooldown: 300,
     start(state, ev) {
-      ev.until = state.seconds + 26;
+      ev.until = state.seconds + 40;
       state.story.glimpse = { kind: "lights", from: state.seconds, until: ev.until };
       log(state, "Far down under the keel, lights are moving. Pale, slow, too many to count.", 1);
       omen(state, 0.04);
     },
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Lights under the keel · ${Math.ceil(ev.until - state.seconds)} s`, "Something is down there in the dark water", "Look out a porthole (E at any porthole)", STORY_SPOTS.porthole)],
   },
 
   horizon: {
