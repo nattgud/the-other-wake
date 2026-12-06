@@ -24,7 +24,10 @@ export const COMPARTMENTS = [
 ];
 const COMPARTMENT_BY_ID = new Map(COMPARTMENTS.map((c) => [c.id, c]));
 const HATCH_HOLD = { hatch4: "hold4", hatch3: "hold3", hatch2: "hold2", hatch1: "hold1" };
-const HATCH_NAME = { hatch4: "No. 4 hatch", hatch3: "No. 3 hatch", hatch2: "No. 2 hatch", hatch1: "No. 1 hatch" };
+export const HATCH_NAME = { hatch4: "No. 4 hatch", hatch3: "No. 3 hatch", hatch2: "No. 2 hatch", hatch1: "No. 1 hatch" };
+
+// Later modules (the night's story) add their own actions and alerts here.
+export const storyHooks = { actions: [], alerts: [] };
 
 // Where the work is done. y is the floor you stand on.
 export const STATIONS = {
@@ -87,6 +90,8 @@ export function createSystems(seed = 1) {
     fires: {},
     bearing: { state: "ok", timer: 0, repair: 0 },
     timber: { carpenter: 4, bosun: 6 },
+    dunnage: 18, // spare cargo timber the carpenter can saw into shores
+    sawing: 0,
     sinkage: 0,
     trim: 0,
     freeboard: FLOORS.main,
@@ -95,6 +100,11 @@ export function createSystems(seed = 1) {
     hoseUse: 0,
     seaClock: 0,
     lastSea: null,
+    lastWhistle: -999,
+    choked: null,
+    compassSpin: false,
+    blackout: false,
+    screwFouled: false,
   };
 }
 
@@ -137,7 +147,7 @@ function roomName(id) {
   return getRoom(id)?.name ?? id;
 }
 
-function log(state, text, severity = 1) {
+export function log(state, text, severity = 1) {
   state.log.push({ clock: state.clock, text, severity });
   if (state.log.length > 80) state.log.splice(0, state.log.length - 80);
   state.events.push({ type: "incident", text, severity });
@@ -183,18 +193,20 @@ export function stepSystems(state, dt, weather) {
   const engineFactor = engineDrowned ? 0 : clamp((s.pressure - 50) / 110, 0, 1);
   let maxKnots = telegraphSetting(s).knots;
   if (s.bearing.state === "seized") maxKnots = Math.min(maxKnots, 4);
+  if (s.screwFouled) maxKnots = Math.min(maxKnots, 3);
   const targetSpeed = maxKnots * engineFactor;
   s.speed += (targetSpeed - s.speed) * Math.min(1, dt / 20);
 
   // Electricity ------------------------------------------------------
   const switchboardFire = (s.fires["engine-upper"] ?? 0) > 0.5;
-  s.power = !s.breakerTripped && s.pressure > 70 && machineryLevel < FLOORS.tank + 1.2 && !switchboardFire;
+  s.power = !s.breakerTripped && s.pressure > 70 && machineryLevel < FLOORS.tank + 1.2 && !switchboardFire && !s.blackout;
 
   // Steering ---------------------------------------------------------
   s.headingBias += (random(state) - 0.5) * 1.6 * Math.sqrt(dt) - s.headingBias * 0.12 * dt;
   const steerage = 0.3 + s.speed / 7;
   let drift = (s.headingBias * weather.waves * 0.05) / steerage;
   if (s.steeringJammed) drift *= 2;
+  if (s.compassSpin) drift *= 1.6;
   drift += Math.sign(s.heading) * Math.max(0, Math.abs(s.heading) - 30) * 0.01 * (weather.waves / 5);
   s.heading = clamp(s.heading + drift * dt, -90, 90);
 
@@ -255,9 +267,9 @@ function sinkingReason(state) {
   return names.length ? `Flooded: ${names.join(", ")}.` : "She took on more water than she could carry.";
 }
 
-function heavySea(state, weather) {
+export function heavySea(state, weather, forced = null) {
   const s = state.systems;
-  const severity = weather.waves * (0.6 + random(state) * 0.8);
+  const severity = forced ?? weather.waves * (0.6 + random(state) * 0.8);
   const beam = beamFactor(s.heading);
   const speedRatio = s.speed / 7;
   s.lastSea = { at: state.seconds, severity, beam };
@@ -368,7 +380,7 @@ function randomIncidents(state, dt, weather) {
   if (!s.breakerTripped && random(state) < 0.00015 * load) tripBreaker(state, "Damp got into the switchboard");
 }
 
-function tripBreaker(state, cause) {
+export function tripBreaker(state, cause) {
   const s = state.systems;
   s.breakerTripped = true;
   s.breakerReset = 0;
@@ -416,7 +428,7 @@ function stepFlooding(state, dt, weather, pumpFactor) {
     if (s.freeboard < 0.5) s.water[HATCH_HOLD[id]] += (1 - integrity) * (0.5 - s.freeboard) * 3 * dt;
   }
   // Main bilge pump, shared among the open suctions
-  const open = COMPARTMENTS.filter((c) => s.valves[c.id] && s.water[c.id] > 0.5);
+  const open = COMPARTMENTS.filter((c) => s.valves[c.id] && s.water[c.id] > 0.5 && s.choked !== c.id);
   if (open.length && pumpFactor > 0) {
     const each = (MAIN_PUMP * pumpFactor * dt) / open.length;
     for (const c of open) s.water[c.id] = Math.max(0, s.water[c.id] - each);
@@ -550,6 +562,9 @@ export function actionsFor(state, player) {
     }
   }
 
+  // The night's own trouble
+  for (const hook of storyHooks.actions) list.push(...hook(state, player));
+
   // Stations
   if (at(STATIONS.wheel)) {
     list.push({
@@ -558,7 +573,7 @@ export function actionsFor(state, player) {
       label: "Steer · head to the sea",
       hint: s.steeringJammed ? "The helm won't answer: the steering gear aft is jammed" : s.pressure <= 40 ? "No steam for the steering engine" : `${Math.round(Math.abs(s.heading))}° off the sea`,
       run(dt) {
-        const step = 6 * dt;
+        const step = 6 * dt * (s.compassSpin ? 0.55 : 1);
         s.heading = Math.abs(s.heading) <= step ? 0 : s.heading - Math.sign(s.heading) * step;
       },
     });
@@ -657,6 +672,22 @@ export function actionsFor(state, player) {
       },
     });
   }
+  if (at(STATIONS.carpenter, 1.0) && player.item !== "timber") {
+    list.push({
+      id: "saw-timber", kind: "hold", progress: s.sawing, enabled: s.dunnage >= 2 && s.timber.carpenter < 6,
+      label: "Saw shores from dunnage",
+      hint: s.dunnage < 2 ? "No dunnage left to cut" : s.timber.carpenter >= 6 ? "The rack is full" : `Makes 2 shores · dunnage for ${Math.floor(s.dunnage / 2) * 2} more`,
+      run(dt) {
+        s.sawing += dt / 10;
+        if (s.sawing >= 1) {
+          s.sawing = 0;
+          s.dunnage -= 2;
+          s.timber.carpenter += 2;
+          state.events.push({ type: "sound", name: "timber", x: player.x, y: player.y });
+        }
+      },
+    });
+  }
   for (const key of ["carpenter", "bosun"]) {
     if (!at(STATIONS[key], 1.0)) continue;
     if (player.item === "timber") {
@@ -720,6 +751,7 @@ export function actionsFor(state, player) {
     list.push({
       id: `look-${fixture.id}`, kind: "tap", enabled: true, label: fixture.sound ? fixture.label : `Examine ${fixture.label.toLowerCase()}`, hint: "",
       run() {
+        if (fixture.id === "whistle") s.lastWhistle = state.seconds;
         player.looking = { id: fixture.id, x: fixture.x };
         state.events.push({ type: "look", player: player.id, text: describeFixture(state, fixture), fixture: fixture.id });
         if (fixture.sound) state.events.push({ type: "sound", name: fixture.sound, x: fixture.x, y: player.y });
@@ -771,7 +803,7 @@ export function shipReport(state) {
     const c = getCompartment(breach.comp);
     const head = clamp((seaLevelAt(s, breach.x) - waterLevel(s, c)) / 1.5, 0, 1);
     add(breach.rate > 0.5 ? 3 : 2, `breach-${breach.id}`, `Leak · ${c.name} · ${(breach.rate * head * 60).toFixed(0)} t/min`,
-      breach.kind === "plating" ? "Sprung plating" : "Weeping rivets",
+      { plating: "Sprung plating", rivets: "Weeping rivets", gland: "Stern gland torn", stove: "Plates stove in" }[breach.kind] ?? "Leaking",
       "Bring shoring timber (Bosun's Store or carpenter's bench) and hold", { x: breach.x, y: breach.y });
   }
   for (const c of COMPARTMENTS) {
@@ -815,13 +847,14 @@ export function shipReport(state) {
   });
   if (s.coalPile < 8) add(s.coalPile < 2 ? 2 : 1, "coal", `Coal short on the plates · ${Math.floor(s.coalPile)}`, "", "Trim coal in the Cross Bunker (hold)", STATIONS.bunker);
   if (s.breakerTripped) add(2, "breaker", "Lights out · breaker tripped", "No electric light anywhere", "Reset it at the switchboard (Engine Room grating)", STATIONS.switchboard);
-  else if (!s.power) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1]);
+  else if (!s.power && !s.blackout) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1]);
   if (s.bearing.state === "hot") add(2, "bearing", `Bearing running hot · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold)", STATIONS.bearing);
   if (s.bearing.state === "seized") add(3, "bearing", "Bearing seized · engine limited to SLOW", "", "Free it in the Shaft Tunnel (hold)", STATIONS.bearing);
   if (waterLevel(s, getCompartment("machinery")) > FLOORS.tank + 1.8) add(3, "engine-drowned", "Engine room flooded", "Engine and pumps have stopped", "Hand pump forward, shore the leaks", null);
   for (const lantern of state.lanterns) {
     if (lantern.fallen) add(0, `lantern-${lantern.x}`, `Lantern down · ${roomName(lantern.room)}`, "", "Pick it up (F)", { x: lantern.x, y: lantern.y });
   }
+  for (const hook of storyHooks.alerts) alerts.push(...hook(state));
   alerts.sort((a, b) => b.severity - a.severity);
   return alerts;
 }

@@ -8,7 +8,7 @@ import { actionsFor, pickAction, shipReport, telegraphSetting } from "./game/sys
 import { formatClock, phaseName, REVEAL_AT } from "./game/world.js";
 import { drawDiagram } from "./render/diagram.js";
 
-const SAVE_KEY = "the-other-wake-voyage-v11";
+const SAVE_KEY = "the-other-wake-voyage-v12";
 const SETTINGS_KEY = "the-other-wake-settings";
 const PLAYER_ID = "local";
 
@@ -421,7 +421,7 @@ function frame(now) {
     updateHud(dt);
     if (voyage.outcome) {
       mode = "ended";
-      const delay = voyage.outcome.type === "sunk" ? 9 : 3;
+      const delay = voyage.outcome.type === "sunk" ? 9 : voyage.outcome.type === "survived" ? 7 : 3;
       if ((voyage.outcome.age ?? 0) > delay) showEnd();
     }
     if (now - lastSave > 15000) {
@@ -480,6 +480,7 @@ function updateSound(conditions, dt) {
   const { weather } = conditions;
   const music = mode === "title" ? "menu"
     : voyage.clock < 110 ? "evening"
+    : voyage.clock >= REVEAL_AT + 14 ? "reveal"
     : voyage.clock >= REVEAL_AT - 30 ? "dawn"
     : weather.waves > 3.2 ? "storm" : "night";
   sound.setMusic(music);

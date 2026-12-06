@@ -94,7 +94,8 @@ button { font: inherit; color: inherit; }
   left: 50%;
   bottom: max(118px, calc(env(safe-area-inset-bottom) + 110px));
   transform: translateX(-50%);
-  width: min(640px, 82vw);
+  /* Keep clear of the action column on the right */
+  width: min(640px, max(260px, calc(100vw - 600px)));
   text-align: center;
   font-size: 17px;
   line-height: 1.45;

@@ -5,8 +5,8 @@ A mobile-first, side-on horror game about keeping a 1920s steamer together throu
 The game is being rebuilt in four rounds:
 
 1. **Ship, graphics and controls** — done
-2. **Ship systems and readable damage** — done (this version): boilers, steam, pumps, electricity, flooding per compartment, fires; the ship can sink or burn
-3. Events and the monster: a large pool of weather and unexplained "accidents", and the dawn reveal
+2. **Ship systems and readable damage** — done: boilers, steam, pumps, electricity, flooding per compartment, fires; the ship can sink or burn
+3. **Events and the monster** — done (this version): a story director with 19 kinds of weather and unexplained "accidents" across four acts, glimpses that never quite show it, and the dawn reveal
 4. Drop-in co-op for up to 8 players, balanced so more hands do not make the night easier
 
 Co-op from the earlier version has been removed for now and returns in round 4.
@@ -51,6 +51,15 @@ The night is lost if she **sinks** (freeboard below zero for too long) or **burn
 - **Pumps**: the main bilge pump is shared between every open suction valve in the engine room — open only what needs it. The hand pump on deck works without steam. The watertight door can seal the shaft tunnel.
 - **Fires**: hose them (needs steam) or smother them with sand.
 - **Other trouble**: steering gear jams, hot shaft bearings, tripped breakers, torn hatch tarpaulins, lanterns thrown down.
+- **Timber runs short**: saw dunnage from the hold into shores at the carpenter's bench.
+
+## The night
+
+The night has four acts, and it gets worse as it goes. Early on it is weather: squalls that throw her off her head, rogue waves, lightning that trips breakers and starts fires, cargo drums breaking loose on deck, a ventilator letting the sea into the engine room. Then things that have no explanation: knocks on the hull from below, soundings that make no sense, a wireless that picks up a ship sunk two years ago, the bell ringing by itself, a compass that spins, every light going out at once. Late in the night it comes closer — it strikes her from below, scrapes along her bottom, fouls the screw, lifts the whole ship and drops her, and answers the fog whistle from somewhere out in the murk.
+
+Most events tell you what to do in the alert list. Some reward listening: a message on the wireless can warn you to ring STOP before the next strike. You never see it clearly — a shadow under the keel, lights far down, a black ridge on the horizon in a lightning flash where there is no land. Just before dawn it rises.
+
+More watchkeepers bring events closer together, so more hands do not make the night easier.
 
 The small diagram top-left shows water, fire, leaks and where everyone is. The alert list below it says what is wrong, how bad it is, where it is and how to fix it; the ship's report (M) shows everything at once.
 
@@ -60,8 +69,8 @@ Everything is drawn and synthesised procedurally, and every piece can be replace
 
 ## Code layout
 
-- `src/game/` — ship layout (`ship.js`), time, weather and sea (`world.js`), and the host-authoritative simulation (`sim.js`), and ship systems, damage and the ship's report (`systems.js`)
-- `src/render/` — Canvas2D scene layers composited by a WebGL2 lighting shader
+- `src/game/` — ship layout (`ship.js`), time, weather and sea (`world.js`), the host-authoritative simulation (`sim.js`), ship systems, damage and the ship's report (`systems.js`), and the night's events and the dawn (`story.js`)
+- `src/render/` — Canvas2D scene layers composited by a WebGL2 lighting shader; the thing in the sea is drawn in `leviathan.js`
 - `src/audio/` — Web Audio ambience and effects, with custom-file overrides
 - `src/assets/` — loader for the custom asset manifest
 

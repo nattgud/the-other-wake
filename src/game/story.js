@@ -1,0 +1,796 @@
+// The night's story. A director paces the trouble: weather, ordinary bad luck at sea, and
+// things nobody aboard can explain. Most of them ask somebody to go somewhere and do
+// something; a few only knock. Near dawn the thing beneath the Merrow shows itself.
+import { FLOORS, HATCHES, getRoom } from "./ship.js";
+import { REVEAL_AT, clamp } from "./world.js";
+import {
+  COMPARTMENTS,
+  HATCH_NAME,
+  STATIONS,
+  addBreach,
+  crewLoad,
+  getCompartment,
+  heavySea,
+  log,
+  random,
+  shipReport,
+  startFire,
+  storyHooks,
+  tripBreaker,
+} from "./systems.js";
+
+// Places only the story uses. y is the floor you stand on.
+export const STORY_SPOTS = {
+  whistle: { x: 59.5, y: FLOORS.bridge, where: "Wheelhouse" },
+  wireless: { x: 42.4, y: FLOORS.upper, where: "Wireless Room" },
+  bell: { x: 92, y: FLOORS.upper, where: "Forecastle Head" },
+  vent: { x: 47.4, y: FLOORS.upper, where: "Boat Deck · Funnel" },
+};
+
+// Acts of the night, by the ship's clock (minutes after 18:00)
+export const ACTS = [
+  { until: 150, name: "Evening", gap: 115 },
+  { until: 420, name: "The storm", gap: 100 },
+  { until: 600, name: "The deep", gap: 78 },
+  { until: REVEAL_AT, name: "The calm", gap: 70 },
+  { until: Infinity, name: "Dawn", gap: Infinity },
+];
+
+export function actOf(clock) {
+  return ACTS.findIndex((act) => clock < act.until);
+}
+
+export function createStory() {
+  return {
+    nextAt: 45,
+    active: [],
+    cooldown: {},
+    count: {},
+    omen: 0,
+    dread: 0,
+    forewarned: false,
+    lift: 0,
+    flashAt: -99,
+    glimpse: null,
+    reveal: 0,
+    swellAt: null,
+    nextId: 1,
+  };
+}
+
+function smooth(t) {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
+}
+
+// How far it has risen out of the sea at dawn: 0 under, 1 fully up.
+export function revealRise(clock) {
+  if (clock < REVEAL_AT + 5) return 0;
+  if (clock < 738) return smooth((clock - REVEAL_AT - 5) / 28);
+  if (clock < 750) return 1;
+  return 1 - smooth((clock - 750) / 10) * 0.8;
+}
+
+export function revealEye(clock) {
+  if (clock < 739) return 0;
+  if (clock < 749) return smooth((clock - 739) / 4);
+  return 1 - smooth((clock - 749) / 2);
+}
+
+// ───────────────────────────── helpers ─────────────────────────────
+function near(player, spot, range = 1) {
+  return player.mode === "walk" && Math.abs(player.y - spot.y) < 0.01 && Math.abs(player.x - spot.x) <= range;
+}
+
+function alert(severity, id, title, detail, fix, where) {
+  return { severity, id, title, detail, fix, where };
+}
+
+function sound(state, name, x = 48, y = 0) {
+  state.events.push({ type: "sound", name, x, y });
+}
+
+function pick(state, list) {
+  return list[Math.floor(random(state) * list.length) % list.length];
+}
+
+function omen(state, amount) {
+  state.story.omen = Math.min(0.5, state.story.omen + amount);
+}
+
+// Fade in and out over `ramp` seconds across an event's life
+function envelope(state, ev, ramp) {
+  return Math.min(smooth((state.seconds - ev.started) / ramp), smooth((ev.until - state.seconds) / ramp));
+}
+
+const KNOCKS = [
+  "Three slow knocks on the hull, below the waterline. Then nothing.",
+  "Knocking again, under the engine room plates. Slower this time, and further forward.",
+  "Something knocks along the hull from stern to bow, as if counting her frames.",
+  "The knocking comes from directly beneath the keel. It is answering the engine's beat.",
+];
+
+const SOUNDINGS = [
+  "The leadsman calls twelve fathoms. The chart gives two thousand. He heaves again: no bottom.",
+  "The beat of the engine comes back off something under the keel. Something wide.",
+  "Twelve fathoms again, then eight — then no bottom at all, as if whatever was there has moved.",
+];
+
+const MESSAGES = [
+  "SS Calder Bay to all ships: heavy swell out of a flat calm, compass unreliable. Something below keeps pace with us. Recommend engines slow.",
+  "Calder Bay: it knocks. It comes when the screw turns. We are stopping engines when it rises.",
+  "SOS SOS Calder Bay sinking 52°10′N 31°40′W. Not weather. Not weather. Not",
+  "Shore station Valentia to SS Merrow: no vessel Calder Bay has been registered since 1871. Please confirm your position.",
+  "No message. Only the slow tapping that is not Morse — until you realise it is spelling MERROW, over and over.",
+];
+
+// ───────────────────────────── the events ─────────────────────────────
+// weight is per act; when() can veto; start() sets ev.until for anything that lasts.
+const EVENTS = {
+  squall: {
+    weight: [1.2, 3, 1.4, 0],
+    cooldown: 150,
+    when: (state, w) => w.wind > 6,
+    start(state, ev) {
+      ev.until = state.seconds + 45;
+      state.systems.heading = clamp(state.systems.heading + (random(state) < 0.5 ? -1 : 1) * (8 + random(state) * 10), -90, 90);
+      log(state, "A squall comes roaring out of the dark and knocks her head off. Steer her back into it.", 2);
+    },
+    weather(state, ev, w) {
+      const k = envelope(state, ev, 6);
+      w.wind *= 1 + 0.7 * k;
+      w.waves += 1.3 * k;
+      w.rain = Math.min(1, w.rain + 0.6 * k);
+    },
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Squall · ${Math.ceil(ev.until - state.seconds)} s`, "Wind and sea rising", "Hold her head to the sea (Wheelhouse)", STATIONS.wheel)],
+  },
+
+  rogue: {
+    weight: [0, 1.6, 1.4, 0],
+    cooldown: 260,
+    when: (state, w) => w.waves > 2.5,
+    start(state, ev) {
+      ev.hitAt = state.seconds + 18;
+      ev.until = ev.hitAt + 0.5;
+      log(state, "Lookout! A great sea is rising out of the dark ahead. Ease her down and get her head to it!", 3);
+      sound(state, "bell", 92, FLOORS.upper);
+    },
+    step(state, ev, dt, w) {
+      if (ev.hit || state.seconds < ev.hitAt) return;
+      ev.hit = true;
+      heavySea(state, w, w.waves * 1.5 + 3.5);
+      log(state, "The great sea breaks over her.", 1);
+    },
+    alerts: (state, ev) => (ev.hit ? [] : [alert(3, `story-${ev.id}`, `Great sea coming · ${Math.max(0, Math.ceil(ev.hitAt - state.seconds))} s`, "Driving hard or beam-on, it will smash hatches and spring the bow", "Ring SLOW and steer head to the sea (Wheelhouse)", STATIONS.wheel)]),
+  },
+
+  lightning: {
+    weight: [0, 0.8, 0, 0],
+    cooldown: 600,
+    max: 2,
+    when: (state, w) => w.rain > 0.55,
+    start(state) {
+      state.story.flashAt = state.seconds;
+      state.events.push({ type: "lightning", distance: 0 });
+      const room = random(state) < 0.5 ? "radio" : "chartroom";
+      tripBreaker(state, "Lightning struck the mainmast");
+      startFire(state, room, 0.22);
+      log(state, `The strike ran down into the ${getRoom(room).name}. It is burning.`, 3);
+    },
+  },
+
+  cargo: {
+    weight: [1.4, 1.8, 1, 0],
+    cooldown: 220,
+    when: (state, w) => w.waves > 1.8,
+    start(state, ev) {
+      const hatch = pick(state, HATCHES);
+      ev.hatch = hatch.id;
+      ev.x = hatch.x0 - 1.3;
+      ev.progress = 0;
+      ev.nextHit = state.seconds + 16;
+      const deck = hatch.x0 < 48 ? "aft well deck" : "fore well deck";
+      log(state, `Deck cargo has broken adrift on the ${deck}: a stack of oil drums is charging about by ${HATCH_NAME[hatch.id]}.`, 2);
+    },
+    step(state, ev) {
+      if (state.seconds < ev.nextHit) return;
+      ev.nextHit = state.seconds + 15 + random(state) * 10;
+      const s = state.systems;
+      s.hatches[ev.hatch] = Math.max(0, s.hatches[ev.hatch] - (0.12 + random(state) * 0.1));
+      sound(state, "door", ev.x, FLOORS.main);
+      ev.hits = (ev.hits ?? 0) + 1;
+      log(state, `The loose drums slammed into ${HATCH_NAME[ev.hatch]}.`, ev.hits === 1 ? 1 : 0);
+      for (const player of Object.values(state.players)) {
+        if (near(player, { x: ev.x, y: FLOORS.main }, 3)) player.vx += (random(state) - 0.5) * 6;
+      }
+    },
+    actions(state, player, ev) {
+      if (!near(player, { x: ev.x, y: FLOORS.main }, 1.8)) return [];
+      return [{
+        id: `story-${ev.id}`, kind: "hold", enabled: true, progress: ev.progress,
+        label: "Lash the loose drums", hint: "Hold to rope them down",
+        run(dt) {
+          ev.progress += dt / 6;
+          if (ev.progress >= 1) {
+            ev.done = true;
+            log(state, "The drums are lashed down again.", 0);
+          }
+        },
+      }];
+    },
+    alerts: (state, ev) => [alert(2, `story-${ev.id}`, "Cargo adrift on deck", `Battering ${HATCH_NAME[ev.hatch]}`, "Lash it down on deck (hold)", { x: ev.x, y: FLOORS.main })],
+  },
+
+  vent: {
+    weight: [0, 1.3, 0.8, 0],
+    cooldown: 340,
+    when: (state, w) => w.waves > 3,
+    start(state, ev) {
+      ev.progress = 0;
+      log(state, "A sea has carried away the stokehold ventilator cowl. Water is pouring down the shaft onto the boilers.", 3);
+    },
+    step(state, ev, dt, w) {
+      state.systems.water.machinery += 0.3 * (0.5 + w.waves / 5) * dt;
+    },
+    actions(state, player, ev) {
+      if (!near(player, STORY_SPOTS.vent, 1.4)) return [];
+      return [{
+        id: `story-${ev.id}`, kind: "hold", enabled: true, progress: ev.progress,
+        label: "Rig canvas over the ventilator", hint: "Hold to lash a canvas cover over the open shaft",
+        run(dt) {
+          ev.progress += dt / 8;
+          if (ev.progress >= 1) {
+            ev.done = true;
+            log(state, "The ventilator is covered. No more water down the shaft.", 0);
+          }
+        },
+      }];
+    },
+    alerts: () => [alert(3, "story-vent", "Ventilator carried away", "Seas pour down onto the boilers", "Cover it on the boat deck by the funnel (hold)", STORY_SPOTS.vent)],
+  },
+
+  fog: {
+    weight: [0, 0, 2, 2.4],
+    cooldown: 220,
+    when: (state, w) => w.fog > 0.3,
+    start(state, ev) {
+      ev.until = state.seconds + 150;
+      ev.misses = 0;
+      ev.answers = 0;
+      state.systems.lastWhistle = state.seconds;
+      log(state, "Fog has closed in thick. Sound the whistle every half minute, or something will run her down.", 2);
+    },
+    step(state, ev) {
+      const s = state.systems;
+      if (ev.answerAt && state.seconds >= ev.answerAt) {
+        ev.answerAt = null;
+        ev.answers += 1;
+        sound(state, "deep-horn", 300, 0);
+        if (ev.answers === 1) log(state, "Out in the fog, something answers the whistle. It is far lower than any ship's.", 1);
+        omen(state, 0.03);
+      }
+      if (state.seconds - s.lastWhistle < 32) return;
+      s.lastWhistle = state.seconds;
+      ev.misses += 1;
+      if (ev.misses === 1) {
+        log(state, "No fog signal — and something huge slides past close along her side, unseen.", 2);
+        return;
+      }
+      ev.misses = 0;
+      if (random(state) < 0.4) {
+        log(state, "Still no signal. Something passed so close the whole hull shuddered — and was gone.", 2);
+        return;
+      }
+      const where = random(state) < 0.5 ? "hold1" : "forepeak";
+      addBreach(state, where, 0.9, "stove");
+      state.events.push({ type: "sea", severity: 8, beam: 0.6 });
+      log(state, `Something struck her in the fog — no lights, no whistle, only that bulk. Plates are stove in, in the ${getCompartment(where).name}.`, 3);
+    },
+    actions(state, player) {
+      if (!near(player, STORY_SPOTS.whistle, 0.8)) return [];
+      const s = state.systems;
+      const since = state.seconds - s.lastWhistle;
+      return [{
+        id: "story-fog", kind: "tap", enabled: since > 4,
+        label: "Sound the fog signal", hint: `Next signal due in ${Math.max(0, Math.ceil(30 - since))} s`,
+        run() {
+          s.lastWhistle = state.seconds;
+          sound(state, "whistle", 59.5, FLOORS.bridge);
+          const ev = state.story.active.find((entry) => entry.type === "fog");
+          if (ev && !ev.answerAt && random(state) < (actOf(state.clock) >= 3 ? 0.6 : 0.3)) ev.answerAt = state.seconds + 5 + random(state) * 4;
+        },
+      }];
+    },
+    alerts(state) {
+      const due = Math.ceil(30 - (state.seconds - state.systems.lastWhistle));
+      return [alert(due < 10 ? 2 : 1, "story-fog", `Fog · whistle due in ${Math.max(0, due)} s`, "Sound one long blast every half minute", "Pull the whistle lanyard (Wheelhouse)", STORY_SPOTS.whistle)];
+    },
+  },
+
+  knock: {
+    weight: [2, 1.4, 1, 1],
+    cooldown: 150,
+    start(state, ev) {
+      ev.until = state.seconds + 5;
+      ev.knocks = [0.2, 1.8, 3.4];
+      log(state, KNOCKS[Math.min(KNOCKS.length - 1, state.story.count.knock - 1)], 1);
+      omen(state, 0.03);
+    },
+    step(state, ev) {
+      while (ev.knocks.length && state.seconds - ev.started >= ev.knocks[0]) {
+        ev.knocks.shift();
+        sound(state, "knock", 48, -6);
+      }
+    },
+  },
+
+  soundings: {
+    weight: [1.4, 0.7, 0, 0],
+    cooldown: 260,
+    max: SOUNDINGS.length,
+    start(state) {
+      log(state, SOUNDINGS[Math.min(SOUNDINGS.length - 1, state.story.count.soundings - 1)], 1);
+      omen(state, 0.03);
+    },
+  },
+
+  wireless: {
+    weight: [1.3, 1, 1, 1],
+    cooldown: 240,
+    max: MESSAGES.length,
+    start(state, ev) {
+      ev.until = state.seconds + 100;
+      ev.progress = 0;
+      log(state, "The wireless is calling. Someone should take down the message.", 1);
+      sound(state, "morse", 42, FLOORS.upper);
+    },
+    step(state, ev) {
+      if (Math.floor(state.seconds - ev.started) % 12 === 0 && Math.floor(state.seconds - ev.started) !== ev.lastBeep) {
+        ev.lastBeep = Math.floor(state.seconds - ev.started);
+        sound(state, "morse", 42, FLOORS.upper);
+      }
+    },
+    end(state, ev) {
+      if (!ev.taken) log(state, "The wireless has fallen silent. Nobody took the message.", 0);
+    },
+    actions(state, player, ev) {
+      if (!near(player, STORY_SPOTS.wireless, 1)) return [];
+      const s = state.systems;
+      return [{
+        id: `story-${ev.id}`, kind: "hold", enabled: s.power, progress: ev.progress,
+        label: "Take down the message", hint: s.power ? "Hold to copy it out" : "No power for the wireless set",
+        run(dt) {
+          ev.progress += dt / 6;
+          if (ev.progress < 1) return;
+          ev.done = true;
+          ev.taken = true;
+          const index = (state.story.count.wireless ?? 1) - 1;
+          log(state, `Wireless: “${MESSAGES[Math.min(MESSAGES.length - 1, index)]}”`, 1);
+          state.story.forewarned = true;
+          log(state, "Forewarned: the next time it rises beneath her, you will have time to ring STOP.", 0);
+        },
+      }];
+    },
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Wireless calling · ${Math.ceil(ev.until - state.seconds)} s`, "A warning may come with it", "Take the message (Wireless Room)", STORY_SPOTS.wireless)],
+  },
+
+  bell: {
+    weight: [0, 1.1, 1.4, 1.4],
+    cooldown: 240,
+    start(state, ev) {
+      ev.until = state.seconds + 150;
+      ev.progress = 0;
+      ev.nextRing = state.seconds;
+      log(state, "The ship's bell on the forecastle head is ringing by itself.", 2);
+    },
+    step(state, ev, dt) {
+      omen(state, dt * 0.0006);
+      if (state.seconds < ev.nextRing) return;
+      ev.nextRing = state.seconds + 7;
+      sound(state, "bell", 92, FLOORS.upper);
+    },
+    actions(state, player, ev) {
+      if (!near(player, STORY_SPOTS.bell, 1.2)) return [];
+      return [{
+        id: `story-${ev.id}`, kind: "hold", enabled: true, progress: ev.progress,
+        label: "Lash the bell's clapper", hint: "Hold to tie it still",
+        run(dt) {
+          ev.progress += dt / 4;
+          if (ev.progress >= 1) {
+            ev.done = true;
+            log(state, "You lash the clapper. The bell stills under your hand. It is warm.", 1);
+          }
+        },
+      }];
+    },
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, "The bell is ringing by itself", "While it rings, trouble comes faster", "Lash the clapper (Forecastle Head)", STORY_SPOTS.bell)],
+  },
+
+  compass: {
+    weight: [0, 1, 1.4, 1.4],
+    cooldown: 280,
+    start(state, ev) {
+      ev.until = state.seconds + 60;
+      state.systems.compassSpin = true;
+      log(state, "The compass card is turning slowly round and round, as if north were moving underneath her.", 2);
+      omen(state, 0.03);
+    },
+    end(state) {
+      state.systems.compassSpin = false;
+      log(state, "The compass card settles. North is north again.", 0);
+    },
+    alerts: (state, ev) => [alert(2, `story-${ev.id}`, `Compass spinning · ${Math.ceil(ev.until - state.seconds)} s`, "She wanders off the sea faster and answers the helm slowly", "Keep steering by the sea (Wheelhouse)", STATIONS.wheel)],
+  },
+
+  blackout: {
+    weight: [0, 0, 1, 1.2],
+    cooldown: 360,
+    start(state, ev) {
+      ev.until = state.seconds + 22;
+      state.systems.blackout = true;
+      state.story.glimpse = { kind: "shadow", from: state.seconds, until: ev.until };
+      sound(state, "groan", 48, -10);
+      log(state, "Every light in the ship dies at once. In the dark the hull groans, as something vast slides by beneath her.", 3);
+      omen(state, 0.05);
+    },
+    end(state) {
+      state.systems.blackout = false;
+      log(state, "The lights come back.", 0);
+    },
+    alerts: () => [alert(2, "story-blackout", "Every light out", "Not the breaker. It will pass", "Keep your lantern close", null)],
+  },
+
+  strike: {
+    weight: [0, 0.6, 2, 2.2],
+    cooldown: 170,
+    when: (state) => state.clock > 300,
+    // It comes when the screw turns
+    bias: (state) => 0.4 + state.systems.speed / 7,
+    start(state, ev) {
+      if (state.story.forewarned) {
+        state.story.forewarned = false;
+        ev.warned = true;
+        ev.hitAt = state.seconds + 20;
+        log(state, "As the wireless warned: something is rising beneath her. Ring STOP and brace!", 3);
+      } else {
+        ev.hitAt = state.seconds + 1.5;
+      }
+      ev.until = ev.hitAt + 1;
+      sound(state, "groan", 48, -10);
+    },
+    step(state, ev) {
+      if (ev.hit || state.seconds < ev.hitAt) return;
+      ev.hit = true;
+      const s = state.systems;
+      const where = pick(state, COMPARTMENTS);
+      let rate = (0.45 + random(state) * 0.4) * (0.5 + s.speed / 10);
+      const stopped = s.telegraph === "stop" && s.speed < 2;
+      if (stopped) rate *= 0.35;
+      const breach = addBreach(state, where.id, rate, "plating");
+      state.events.push({ type: "sea", severity: stopped ? 5 : 9, beam: 0.5 });
+      sound(state, "knock", 48, -6);
+      if (breach) {
+        log(state, stopped
+          ? `It struck her from below, but she lay still and it only glanced off. A small leak in the ${where.name}.`
+          : `Something struck her from below. The whole hull rang like a bell, and the ${where.name} is holed.`, 3);
+      } else {
+        log(state, "Something struck her from below. The whole hull rang like a bell.", 2);
+      }
+      omen(state, 0.04);
+    },
+    alerts: (state, ev) => (ev.warned && !ev.hit ? [alert(3, `story-${ev.id}`, `Rising beneath her · ${Math.max(0, Math.ceil(ev.hitAt - state.seconds))} s`, "Moving, she will be holed badly", "Ring STOP (Wheelhouse)", STATIONS.telegraph)] : []),
+  },
+
+  scrape: {
+    weight: [0, 0, 1.4, 1.4],
+    cooldown: 260,
+    bias: (state) => 0.6 + state.systems.speed / 10,
+    start(state, ev) {
+      ev.until = state.seconds + 16;
+      ev.marks = [4, 9, 13];
+      ev.holed = [];
+      state.story.glimpse = { kind: "shadow", from: state.seconds, until: ev.until };
+      sound(state, "scrape", 48, -6);
+      log(state, "A long, grinding scrape runs down her bottom, from stern to bow.", 2);
+    },
+    step(state, ev) {
+      while (ev.marks.length && state.seconds - ev.started >= ev.marks[0]) {
+        const x = (ev.marks.shift() / 16) * 90 + 3;
+        const c = COMPARTMENTS.find((entry) => x >= entry.x0 && x < entry.x1 && entry.id !== "tunnel") ?? COMPARTMENTS[0];
+        if (random(state) < 0.75 && addBreach(state, c.id, 0.15 + random(state) * 0.12, "rivets")) ev.holed.push(c.name);
+      }
+    },
+    end(state, ev) {
+      if (ev.holed.length) log(state, `In its wake, rivets are weeping in the ${[...new Set(ev.holed)].join(" and the ")}.`, 2);
+    },
+  },
+
+  screw: {
+    weight: [0, 0, 1.2, 1.2],
+    cooldown: 400,
+    when: (state) => state.systems.speed > 2.5 && state.systems.bearing.state === "ok",
+    start(state, ev) {
+      ev.strain = 0;
+      ev.stopped = 0;
+      state.systems.screwFouled = true;
+      sound(state, "groan", 10, -5);
+      log(state, "Something has wrapped itself around the screw. The engine is labouring — ring STOP before the shaft is torn out of her!", 3);
+    },
+    step(state, ev, dt) {
+      const s = state.systems;
+      if (s.telegraph === "stop") {
+        ev.stopped += dt;
+        if (ev.stopped >= 12) {
+          ev.done = true;
+          s.screwFouled = false;
+          log(state, "Whatever held the screw lets go, and slides away under the stern. Ring her on again.", 1);
+        }
+        return;
+      }
+      ev.stopped = 0;
+      ev.strain += dt;
+      if (ev.strain >= 50 && !ev.torn) {
+        ev.torn = true;
+        s.bearing = { state: "seized", timer: 0, repair: 0 };
+        addBreach(state, "tunnel", 0.6, "gland");
+        state.events.push({ type: "sea", severity: 6, beam: 0 });
+        log(state, "The shaft has been wrenched in her. The stern gland is torn open and the tunnel bearing has seized.", 3);
+      }
+    },
+    end(state) {
+      state.systems.screwFouled = false;
+    },
+    alerts(state, ev) {
+      const s = state.systems;
+      if (s.telegraph === "stop") return [alert(2, "story-screw", `Screw fouled · hold STOP ${Math.max(0, Math.ceil(12 - ev.stopped))} s`, "Let it work itself free", "Keep the telegraph at STOP", STATIONS.telegraph)];
+      return [alert(3, "story-screw", ev.torn ? "Screw fouled · shaft damaged" : `Screw fouled · shaft tears in ${Math.max(0, Math.ceil(50 - ev.strain))} s`, "The engine is straining against something", "Ring STOP (Wheelhouse)", STATIONS.telegraph)];
+    },
+  },
+
+  lifted: {
+    weight: [0, 0, 0, 1.6],
+    cooldown: 9999,
+    max: 1,
+    start(state, ev) {
+      ev.until = state.seconds + 14;
+      sound(state, "groan", 48, -10);
+      log(state, "The whole ship is rising. Not on a wave: she is being lifted, bodily, out of the sea…", 3);
+      omen(state, 0.06);
+    },
+    step(state, ev, dt, w) {
+      const t = state.seconds - ev.started;
+      if (t < 8) state.story.lift = 2.8 * smooth(t / 8);
+      else {
+        state.story.lift = Math.max(0, state.story.lift - dt * 4);
+        if (!ev.dropped) {
+          ev.dropped = true;
+          heavySea(state, w, 8);
+          log(state, "…and dropped.", 3);
+        }
+      }
+    },
+    end(state) {
+      state.story.lift = 0;
+    },
+  },
+
+  choked: {
+    weight: [0, 1, 1, 1],
+    cooldown: 300,
+    when: (state) => COMPARTMENTS.some((c) => state.systems.valves[c.id] && state.systems.water[c.id] > 5),
+    start(state, ev) {
+      const s = state.systems;
+      const open = COMPARTMENTS.filter((c) => s.valves[c.id] && s.water[c.id] > 5).sort((a, b) => s.water[b.id] - s.water[a.id]);
+      ev.comp = open[0].id;
+      ev.progress = 0;
+      s.choked = ev.comp;
+      log(state, `The bilge strainer for the ${open[0].name} is choked with something like black weed. The pump draws nothing from it.`, 2);
+    },
+    end(state) {
+      state.systems.choked = null;
+    },
+    actions(state, player, ev) {
+      if (!near(player, STATIONS.suction, 1)) return [];
+      return [{
+        id: `story-${ev.id}`, kind: "hold", enabled: true, progress: ev.progress,
+        label: "Clear the choked strainer", hint: `${getCompartment(ev.comp).name} suction`,
+        run(dt) {
+          ev.progress += dt / 6;
+          if (ev.progress >= 1) {
+            ev.done = true;
+            log(state, "The strainer is clear. What you pulled out of it is still moving.", 1);
+          }
+        },
+      }];
+    },
+    alerts: (state, ev) => [alert(2, `story-${ev.id}`, `Strainer choked · ${getCompartment(ev.comp).name}`, "The pump draws nothing from it", "Clear it at the bilge valves (Engine Room)", STATIONS.suction)],
+  },
+
+  calm: {
+    weight: [0, 0, 0, 1.2],
+    cooldown: 9999,
+    max: 1,
+    start(state, ev) {
+      ev.until = state.seconds + 70;
+      log(state, "The sea has gone flat. Not calm — flat, as if something below were holding it down. The engine sounds very loud.", 2);
+      omen(state, 0.05);
+    },
+    weather(state, ev, w) {
+      const k = envelope(state, ev, 5);
+      w.waves *= 1 - 0.92 * k;
+      w.wind *= 1 - 0.9 * k;
+      w.rain *= 1 - k;
+    },
+    end(state, ev, w) {
+      heavySea(state, w, 6);
+      log(state, "The sea comes back all at once, in one long heaving swell.", 2);
+    },
+  },
+
+  lights: {
+    weight: [0, 0, 1, 1],
+    cooldown: 300,
+    start(state, ev) {
+      ev.until = state.seconds + 26;
+      state.story.glimpse = { kind: "lights", from: state.seconds, until: ev.until };
+      log(state, "Far down under the keel, lights are moving. Pale, slow, too many to count.", 1);
+      omen(state, 0.04);
+    },
+  },
+
+  horizon: {
+    weight: [0, 1, 0.6, 0],
+    cooldown: 400,
+    max: 2,
+    when: (state, w) => w.rain > 0.5,
+    start(state, ev) {
+      ev.until = state.seconds + 40;
+      state.story.flashAt = state.seconds + 0.4;
+      log(state, "In the lightning, for an instant, there is land to port: a long black range of hills. There is no land within four hundred miles.", 1);
+      omen(state, 0.04);
+    },
+  },
+};
+
+export const EVENT_TYPES = Object.keys(EVENTS);
+
+export function startEvent(state, type, weather) {
+  const story = state.story;
+  const ev = { id: story.nextId++, type, started: state.seconds, until: null };
+  story.count[type] = (story.count[type] ?? 0) + 1;
+  story.cooldown[type] = state.seconds + EVENTS[type].cooldown;
+  story.active.push(ev);
+  EVENTS[type].start(state, ev, weather);
+  if (ev.until === null && !EVENTS[type].actions && !EVENTS[type].step) ev.done = true;
+  return ev;
+}
+
+function endEvent(state, ev, weather) {
+  EVENTS[ev.type].end?.(state, ev, weather);
+}
+
+// ───────────────────────────── step ─────────────────────────────
+export function applyStoryWeather(state, weather) {
+  const story = state.story;
+  if (!story) return weather;
+  for (const ev of story.active) EVENTS[ev.type].weather?.(state, ev, weather);
+  const sinceFlash = state.seconds - story.flashAt;
+  if (sinceFlash >= 0 && sinceFlash < 1.5) weather.lightning = Math.max(weather.lightning ?? 0, Math.exp(-sinceFlash * 5) + (sinceFlash > 0.15 ? Math.exp(-(sinceFlash - 0.15) * 5) * 0.8 : 0));
+  return weather;
+}
+
+export function stepStory(state, dt, weather) {
+  const story = state.story;
+  if (!story || state.outcome) return;
+
+  for (const ev of [...story.active]) {
+    EVENTS[ev.type].step?.(state, ev, dt, weather);
+    if (ev.done || (ev.until !== null && state.seconds >= ev.until)) {
+      story.active.splice(story.active.indexOf(ev), 1);
+      endEvent(state, ev, weather);
+    }
+  }
+  if (story.glimpse && state.seconds > story.glimpse.until) story.glimpse = null;
+
+  const act = actOf(state.clock);
+  if (act < 4) direct(state, act, weather);
+  else stepReveal(state, weather);
+
+  // Dread: the night's own weight, what has been seen, and the dawn
+  story.omen = Math.max(0, story.omen - dt * 0.00035);
+  const base = clamp(state.clock / 1100, 0, 0.55);
+  story.dread = act < 4 ? clamp(base + story.omen, 0, 0.85) : clamp(0.8 - story.reveal * 0.2 - revealEye(state.clock) * 0.2 - Math.max(0, state.clock - 750) * 0.05, 0, 0.85);
+}
+
+function direct(state, act, weather) {
+  const story = state.story;
+  if (state.seconds < story.nextAt) return;
+  // Give the crew room to breathe when the ship is already in serious trouble
+  const serious = shipReport(state).filter((a) => a.severity >= 3).length;
+  if (serious >= 3 && random(state) < 0.8) {
+    story.nextAt = state.seconds + 15;
+    return;
+  }
+  const choices = [];
+  for (const [type, def] of Object.entries(EVENTS)) {
+    const weight = (def.weight[act] ?? 0) * (def.bias?.(state) ?? 1);
+    if (weight <= 0) continue;
+    if ((story.cooldown[type] ?? 0) > state.seconds) continue;
+    if (def.max && (story.count[type] ?? 0) >= def.max) continue;
+    if (story.active.some((ev) => ev.type === type)) continue;
+    if (def.when && !def.when(state, weather)) continue;
+    choices.push([type, weight]);
+  }
+  if (choices.length) {
+    let roll = random(state) * choices.reduce((sum, [, w]) => sum + w, 0);
+    const chosen = choices.find(([, w]) => (roll -= w) < 0) ?? choices.at(-1);
+    startEvent(state, chosen[0], weather);
+  }
+  const ringing = story.active.some((ev) => ev.type === "bell") ? 0.7 : 1;
+  story.nextAt = state.seconds + (ACTS[act].gap * (0.6 + random(state) * 0.8) * ringing) / Math.sqrt(crewLoad(state));
+}
+
+function stepReveal(state, weather) {
+  const story = state.story;
+  const clock = state.clock;
+  story.reveal = revealRise(clock);
+  const stage = story.revealStage ?? 0;
+  if (stage < 1) {
+    story.revealStage = 1;
+    for (const ev of [...story.active]) {
+      if (ev.type === "fog" || ev.type === "knock" || ev.type === "lights" || ev.type === "bell" || ev.type === "compass" || ev.type === "blackout") {
+        story.active.splice(story.active.indexOf(ev), 1);
+        endEvent(state, ev, weather);
+      }
+    }
+    story.glimpse = null;
+    log(state, "The fog is thinning into a grey dawn. Ahead of her the sea is rising: a long, smooth hill of water that does not fall.", 2);
+  } else if (stage < 2 && clock >= REVEAL_AT + 14) {
+    story.revealStage = 2;
+    sound(state, "rise", 400, 0);
+    log(state, "It is not a wave.", 3);
+  } else if (stage < 3 && clock >= 728) {
+    story.revealStage = 3;
+    story.swellAt = state.seconds + 22;
+    log(state, "Its rising has pushed up a swell as high as the mast, rolling down on her. Get her head to it!", 3);
+  } else if (stage < 4 && clock >= 740) {
+    story.revealStage = 4;
+    sound(state, "groan", 400, 100);
+    log(state, "An eye opens in it, larger than the ship. It regards the Merrow for a long while.", 2);
+  } else if (stage < 5 && clock >= 750) {
+    story.revealStage = 5;
+    log(state, "Then, without hurry, it sinks back into the deep, and the sea closes over it as if it had never been.", 1);
+  }
+  if (story.swellAt !== null && state.seconds >= story.swellAt) {
+    story.swellAt = null;
+    heavySea(state, weather, 9);
+    log(state, "The swell lifts her to the sky and drops her into the trough.", 2);
+  }
+}
+
+// ───────────────────────────── hooks ─────────────────────────────
+// Replace rather than add, so reloading this module never registers twice
+storyHooks.actions.length = 0;
+storyHooks.alerts.length = 0;
+storyHooks.actions.push((state, player) => {
+  const list = [];
+  for (const ev of state.story?.active ?? []) {
+    const actions = EVENTS[ev.type].actions?.(state, player, ev);
+    if (actions) list.push(...actions);
+  }
+  return list;
+});
+
+storyHooks.alerts.push((state) => {
+  const list = [];
+  const story = state.story;
+  if (!story) return list;
+  for (const ev of story.active) {
+    const alerts = EVENTS[ev.type].alerts?.(state, ev);
+    if (alerts) list.push(...alerts);
+  }
+  if (story.swellAt !== null && story.swellAt !== undefined) {
+    list.push(alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her head to it (Wheelhouse)", STATIONS.wheel));
+  }
+  return list;
+});

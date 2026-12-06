@@ -389,6 +389,86 @@ const SYNTHS = {
     noiseBurst(ctx, system, out, when, 0.12, "lowpass", 600, 0.8, 0.35 * volume);
     tone(ctx, out, when, 160, 0.15, 0.15 * volume, "triangle");
   },
+  knock(ctx, out, when, volume, system) {
+    // A blow on the hull from outside: a dull thud and the plating's ring
+    tone(ctx, out, when, 34, 0.9, 0.7 * volume);
+    tone(ctx, out, when, 52, 0.5, 0.35 * volume);
+    noiseBurst(ctx, system, out, when, 0.35, "lowpass", 260, 0.7, 0.5 * volume);
+    tone(ctx, out, when + 0.02, 173, 2.2, 0.05 * volume, "triangle");
+    tone(ctx, out, when + 0.02, 241, 1.6, 0.03 * volume, "triangle");
+  },
+  scrape(ctx, out, when, volume, system) {
+    // Something hard dragged along the bottom plating, stern to bow
+    const duration = 12;
+    const filter = noiseBurst(ctx, system, out, when, duration, "bandpass", 380, 4, 0.5 * volume, 1.2);
+    filter.frequency.setValueAtTime(260, when);
+    filter.frequency.linearRampToValueAtTime(520, when + duration * 0.5);
+    filter.frequency.linearRampToValueAtTime(300, when + duration);
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(38, when);
+    osc.frequency.linearRampToValueAtTime(29, when + duration);
+    const band = ctx.createBiquadFilter();
+    band.type = "lowpass";
+    band.frequency.value = 220;
+    const gain = envelope(ctx, out, when, 1.5, duration - 3, 2, 0.18 * volume);
+    osc.connect(band).connect(gain);
+    osc.start(when);
+    osc.stop(when + duration + 0.5);
+  },
+  groan(ctx, out, when, volume, system) {
+    // The hull, or something against it, under enormous strain
+    const duration = 5.5;
+    for (const [f0, f1, peak] of [[31, 22, 0.35], [46, 33, 0.18], [93, 61, 0.05]]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(f0, when);
+      osc.frequency.exponentialRampToValueAtTime(f1, when + duration);
+      const band = ctx.createBiquadFilter();
+      band.type = "lowpass";
+      band.frequency.value = 180;
+      const gain = envelope(ctx, out, when, 1.2, duration - 2.5, 1.3, peak * volume);
+      osc.connect(band).connect(gain);
+      osc.start(when);
+      osc.stop(when + duration + 0.2);
+    }
+    noiseBurst(ctx, system, out, when, duration, "lowpass", 120, 0.5, 0.3 * volume, 1);
+  },
+  "deep-horn"(ctx, out, when, volume, system) {
+    // An answer out of the fog: like a ship's whistle, but far too deep
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 420;
+    const gain = envelope(ctx, out, when, 1.4, 3.2, 2.4, 0.2 * volume);
+    filter.connect(gain);
+    for (const f of [41, 49.5, 61]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(f * 0.9, when);
+      osc.frequency.linearRampToValueAtTime(f, when + 1.5);
+      osc.frequency.linearRampToValueAtTime(f * 0.97, when + 6.5);
+      osc.connect(filter);
+      osc.start(when);
+      osc.stop(when + 7.2);
+    }
+  },
+  rise(ctx, out, when, volume, system) {
+    // A mountain coming up out of the sea: sub-bass and endless pouring water
+    const duration = 22;
+    tone(ctx, out, when, 21, duration, 0.6 * volume, "sine", 5);
+    tone(ctx, out, when, 27.5, duration * 0.8, 0.3 * volume, "sine", 6);
+    noiseBurst(ctx, system, out, when, duration, "lowpass", 140, 0.6, 0.7 * volume, 4);
+    noiseBurst(ctx, system, out, when + 3, duration, "bandpass", 1400, 0.4, 0.22 * volume, 6);
+  },
+  morse(ctx, out, when, volume) {
+    // A wireless call: short and long, faint through the set's speaker
+    const pattern = [1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 1];
+    let t = when;
+    for (const long of pattern) {
+      tone(ctx, out, t, 720, long ? 0.24 : 0.08, 0.05 * volume, "square", 0.004);
+      t += long ? 0.32 : 0.16;
+    }
+  },
   ui(ctx, out, when, volume) {
     tone(ctx, out, when, 660, 0.08, 0.05 * volume, "triangle");
   },

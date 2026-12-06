@@ -79,7 +79,7 @@ Music plays only if you supply it; the game has no built-in score. Tracks loop a
 | `storm` | Heavy weather |
 | `dread` | (later update) when the creature is close |
 | `dawn` | First light |
-| `reveal` | (later update) the creature surfaces |
+| `reveal` | When it rises out of the sea |
 
 ## Ambience loops
 
@@ -89,4 +89,4 @@ Each replaces a synthesised layer. The game still controls its volume (for examp
 
 ## Sounds
 
-`footstep-metal`, `footstep-wood`, `ladder`, `lantern-hang`, `lantern-take`, `bell`, `whistle`, `thunder`, `creak`, `wave-hit`, `alarm` (fire or flooding alarm), `telegraph`, `valve`, `door` (watertight door), `timber` (picking up shoring timber), `ui`
+`footstep-metal`, `footstep-wood`, `ladder`, `lantern-hang`, `lantern-take`, `bell`, `whistle`, `thunder`, `creak`, `wave-hit`, `alarm` (fire or flooding alarm), `telegraph`, `valve`, `door` (watertight door), `timber` (picking up shoring timber), `knock` (a blow on the hull from below), `scrape` (something dragged along the bottom), `groan` (the hull under impossible strain), `deep-horn` (the answer out of the fog), `rise` (the dawn: it comes up out of the sea), `morse` (the wireless calling), `ui`

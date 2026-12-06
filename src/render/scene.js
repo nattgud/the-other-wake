@@ -7,6 +7,8 @@ import { customImage } from "../assets/assets.js";
 import { COMPARTMENTS, STATIONS, waterLevel } from "../game/systems.js";
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
+import { STORY_SPOTS } from "../game/story.js";
+import { drawHorizonGlimpse, drawLeviathan, drawLightsBelow, drawShadowBelow } from "./leviathan.js";
 
 const TAU = Math.PI * 2;
 const BRASS = "#b48c3c";
@@ -128,8 +130,9 @@ export function drawWorld(layers, view, state, conditions, fx) {
   drawBreaches(ctx, state, time, visible);
   drawMachinery(ctx, textures, time, visible, fx.crank, state);
   drawStructure(ctx, textures, visible);
-  drawDeckFittings(ctx, textures, conditions, time, visible);
+  drawDeckFittings(ctx, textures, conditions, time, visible, state);
   drawHatchDamage(ctx, state, conditions, time);
+  drawStoryProps(ctx, state, time);
   for (const connector of CONNECTORS) drawConnector(ctx, connector);
   drawLamps(ctx, state, conditions, time, visible);
   for (const lantern of state.lanterns) {
@@ -178,6 +181,8 @@ function drawBackground(layer, view, state, conditions, fx) {
   drawCelestial(ctx, view, state, conditions);
   drawClouds(ctx, view, state, conditions, fx);
   if (fx.bolt) drawBolt(ctx, view, fx.bolt, state.seconds);
+  drawHorizonGlimpse(ctx, view, state, conditions);
+  drawLeviathan(ctx, view, state, conditions);
 
   // Far sea
   ctx.setTransform(view.bgWorldMatrix);
@@ -1127,7 +1132,7 @@ function drawConnector(ctx, connector) {
 }
 
 // ───────────────────────────── deck fittings ─────────────────────────────
-function drawDeckFittings(ctx, textures, conditions, time, visible) {
+function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
   // Far-side bulwarks along the well decks, with freeing ports
   for (const [x0, x1] of [[12, 34], [62, 84]]) {
     rect(ctx, x0, FLOORS.main, x1, FLOORS.main + 1.05, "#1e2022");
@@ -1183,7 +1188,8 @@ function drawDeckFittings(ctx, textures, conditions, time, visible) {
   line(ctx, 91.7, fy, 91.7, fy + 1.4, "#3a3a38", 0.08);
   line(ctx, 92.3, fy, 92.3, fy + 1.4, "#3a3a38", 0.08);
   rect(ctx, 91.6, fy + 1.4, 92.4, fy + 1.5, "#3a3a38");
-  const bellSwing = Math.sin(time * 1.4) * 0.05 * conditions.weather.waves;
+  const ringing = state.story?.active.some((ev) => ev.type === "bell");
+  const bellSwing = Math.sin(time * 1.4) * 0.05 * conditions.weather.waves + (ringing ? Math.sin(time * 0.9 * Math.PI) * 0.5 : 0);
   ctx.save();
   ctx.translate(92, fy + 1.4);
   ctx.rotate(bellSwing);
@@ -1316,6 +1322,10 @@ function drawSea(ctx, view, state, conditions, fx) {
   water.addColorStop(1, "rgba(1,4,7,1)");
   ctx.fillStyle = water;
   ctx.fill();
+  drawShadowBelow(ctx, state);
+  ctx.setTransform(view.shipMatrix);
+  drawLightsBelow(ctx, state);
+  ctx.setTransform(view.worldMatrix);
 
   // Foam along the crest and streaks blown off it
   ctx.beginPath();
@@ -1416,6 +1426,11 @@ function drawMask(mask, view, state, conditions, fx) {
   ctx.globalCompositeOperation = "lighter";
   const time = state.seconds;
   drawDamageMask(ctx, state, time, view.shipBounds);
+  drawLightsBelow(ctx, state, true);
+  ctx.save();
+  ctx.setTransform(new DOMMatrix().scaleSelf(mask.canvas.width / view.width, mask.canvas.width / view.width).multiply(view.worldMatrix));
+  drawShadowBelow(ctx, state, true);
+  ctx.restore();
   ctx.fillStyle = "rgb(0,255,0)";
   for (const lamp of LAMPS) {
     if (!fx.lampOn(lamp)) continue;
@@ -1476,7 +1491,7 @@ function drawTimberStack(ctx, x, y, count) {
 function drawBreaches(ctx, state, time, visible) {
   for (const breach of state.systems.breaches) {
     if (breach.x < visible.x0 - 3 || breach.x > visible.x1 + 3) continue;
-    const big = breach.kind === "plating";
+    const big = breach.kind !== "rivets";
     const hx = breach.x;
     const hy = breach.y + (big ? 0.55 : 0.4);
     // Torn plating on the far side of the hull
@@ -1666,7 +1681,7 @@ function drawWater(ctx, state, time, visible) {
       if (breach.comp !== c.id) continue;
       const surface = points[Math.max(0, Math.min(points.length - 1, Math.round((breach.x - c.x0) / 0.5)))][1];
       if (surface < breach.y + 0.6) continue;
-      const strength = (1 - breach.patch * 0.85) * (breach.kind === "plating" ? 1 : 0.5);
+      const strength = (1 - breach.patch * 0.85) * (breach.kind !== "rivets" ? 1 : 0.5);
       for (let k = 0; k < 14 * strength; k += 1) {
         const life = (time * 1.3 + hash(breach.id, k)) % 1;
         const bx = breach.x + (hash(breach.id + 1, k) - 0.5) * 1.6 * strength;
@@ -1699,4 +1714,39 @@ function drawDamageMask(ctx, state, time, visible) {
   // Firelight is its own light
   ctx.fillStyle = "rgb(0,255,0)";
   drawFires(ctx, state, time, visible, true);
+}
+
+// ───────────────────────────── the night's trouble ─────────────────────────────
+function drawStoryProps(ctx, state, time) {
+  for (const ev of state.story?.active ?? []) {
+    if (ev.type === "cargo") {
+      // Oil drums careering about the well deck
+      const slide = Math.sin(time * 0.57 + 0.8) * 1.1 + Math.sin(time * 1.3) * 0.2;
+      for (let i = 0; i < 4; i += 1) {
+        const x = ev.x + slide * (0.8 + i * 0.15) + (i - 1.5) * 0.72;
+        const tumble = i === 3 ? Math.sin(time * 2) * 0.4 : 0;
+        ctx.save();
+        ctx.translate(x, FLOORS.main + (i === 3 ? 0.3 : 0.44));
+        ctx.rotate(i === 3 ? Math.PI / 2 + tumble : 0);
+        rect(ctx, -0.3, -0.44, 0.3, 0.44, i % 2 ? "#4a3a24" : "#3b3f33");
+        rect(ctx, -0.3, 0.12, 0.3, 0.17, "rgba(0,0,0,0.35)");
+        rect(ctx, -0.3, -0.2, 0.3, -0.15, "rgba(0,0,0,0.35)");
+        rect(ctx, -0.18, -0.44, -0.08, 0.44, "rgba(255,235,190,0.22)");
+        rect(ctx, 0.18, -0.44, 0.3, 0.44, "rgba(0,0,0,0.3)");
+        ctx.restore();
+      }
+      line(ctx, ev.x - 2.4, FLOORS.main + 0.05, ev.x + 1.6, FLOORS.main + 0.05, "rgba(190,170,120,0.35)", 0.03);
+    }
+    if (ev.type === "vent") {
+      // Seas pouring down the open ventilator shaft
+      const x = STORY_SPOTS.vent.x;
+      rect(ctx, x - 0.35, FLOORS.upper, x + 0.35, FLOORS.upper + 0.5, "#2a2d2e");
+      for (let i = 0; i < 10; i += 1) {
+        const fall = (time * 1.6 + hash(301, i)) % 1;
+        const px = x + (hash(302, i) - 0.5) * 0.5;
+        const py = FLOORS.upper + 0.4 - fall * (FLOORS.upper - FLOORS.tank);
+        rect(ctx, px - 0.02, py - 0.5, px + 0.02, py, `rgba(170,200,210,${0.45 * (1 - fall)})`);
+      }
+    }
+  }
 }

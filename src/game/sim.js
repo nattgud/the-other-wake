@@ -11,8 +11,9 @@ import {
 } from "./ship.js";
 import { NIGHT_END, clamp, getSky, getWeather, lightningFlash, lightningStrikesBetween, seaHeight } from "./world.js";
 import { actionsFor, beamFactor, createSystems, pickAction, stepSystems, waterDepthAt } from "./systems.js";
+import { applyStoryWeather, createStory, stepStory } from "./story.js";
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 export const MAX_HUNG_LANTERNS = 12;
 
 // Real minutes the whole night takes, by setting. The ship's clock runs 18:00 → 06:40.
@@ -37,6 +38,7 @@ export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "s
     players: {},
     lanterns: [],
     systems: createSystems(seed),
+    story: createStory(),
     outcome: null,
     log: [{ clock: startMinutes, text: "The evening watch begins. The glass is falling.", severity: 0 }],
     events: [],
@@ -73,8 +75,8 @@ export function timeScale(state) {
 }
 
 export function getConditions(state) {
-  const weather = getWeather(state.clock, state.seed);
-  weather.lightning = lightningFlash(state.seconds, state.seed, weather.rain);
+  const weather = applyStoryWeather(state, getWeather(state.clock, state.seed));
+  weather.lightning = Math.max(weather.lightning ?? 0, lightningFlash(state.seconds, state.seed, weather.rain));
   return { weather, sky: getSky(state.clock, weather) };
 }
 
@@ -92,11 +94,12 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
     state.clock = Math.min(NIGHT_MINUTES, state.clock + (dt * timeScale(state) * timeWarp) / 60);
   }
 
-  const weather = getWeather(state.clock, state.seed);
+  const weather = applyStoryWeather(state, getWeather(state.clock, state.seed));
   stepSystems(state, dt, weather);
+  stepStory(state, dt, weather);
   if (!state.outcome && state.clock >= NIGHT_END) {
-    state.outcome = { type: "survived", clock: state.clock, reason: "She has come through the night." };
-    state.log.push({ clock: state.clock, text: "Dawn. She is still afloat.", severity: 0 });
+    state.outcome = { type: "survived", clock: state.clock, reason: "It looked at her, and let her go. The Merrow is still afloat." };
+    state.log.push({ clock: state.clock, text: "Full daylight. An empty sea, and she is still afloat.", severity: 0 });
   }
   stepShipMotion(state, dt, weather);
   for (const strike of lightningStrikesBetween(previousSeconds, state.seconds, state.seed, weather.rain)) {
@@ -149,7 +152,7 @@ function stepShipMotion(state, dt, weather) {
   let sink = systems.sinkage;
   if (state.outcome?.type === "sunk") sink += (state.outcome.age ?? 0) ** 1.6 * 0.05;
   const targetPitch = Math.atan2(bow - stern, 76) - systems.trim * (state.outcome?.type === "sunk" ? 1 + (state.outcome.age ?? 0) * 0.04 : 1);
-  const targetHeave = (stern + mid * 2 + bow) / 4 - sink;
+  const targetHeave = (stern + mid * 2 + bow) / 4 - sink + (state.story?.lift ?? 0);
   // A heavy ship answers the sea late: damped springs with ~6 s and ~4 s periods.
   const wPitch = (2 * Math.PI) / 6.2;
   const wHeave = (2 * Math.PI) / 4.2;
@@ -343,7 +346,7 @@ export function drainEvents(state) {
 export function isValidVoyage(value) {
   return value && value.version === SAVE_VERSION && Number.isFinite(value.seconds) && Number.isFinite(value.clock) &&
     value.ship && Number.isFinite(value.ship.pitch) && value.players && typeof value.players === "object" &&
-    Array.isArray(value.lanterns) && Array.isArray(value.log) && value.systems && typeof value.systems.water === "object";
+    Array.isArray(value.lanterns) && Array.isArray(value.log) && value.systems && typeof value.systems.water === "object" && value.story && Array.isArray(value.story.active);
 }
 
 export { PLAYER_RADIUS };

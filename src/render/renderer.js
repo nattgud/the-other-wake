@@ -1,6 +1,8 @@
 import { LAMPS, ROOMS, DOORS, getRoom, roomContaining, CONNECTORS } from "../game/ship.js";
 import { hash, lightningStrikesBetween, seaHeight } from "../game/world.js";
 import { STATIONS } from "../game/systems.js";
+import { REVEAL_AT } from "../game/world.js";
+import { BEAST_X } from "./leviathan.js";
 import { drawWorld } from "./scene.js";
 import { LightingCompositor, MAX_LIGHTS } from "./lighting.js";
 
@@ -83,12 +85,19 @@ export class Renderer {
     }
     // The engine turns at the ship's speed: 72 rpm at seven knots
     this.crank += realDt * (state.systems.speed / 7) * (72 / 60) * Math.PI * 2;
+    // At dawn the camera draws back until the ship is a speck before the thing that has risen
+    const cine = state.clock >= REVEAL_AT ? smoothstep((state.clock - REVEAL_AT - 9) / 16) : 0;
+    if (cine > 0) {
+      target.x += (BEAST_X * 0.62 - target.x) * cine;
+      target.y += (150 - target.y) * cine;
+    }
     if (!this.focus || Math.hypot(this.focus.x - target.x, this.focus.y - target.y) > 30) this.focus = { x: target.x, y: target.y };
     const follow = 1 - Math.exp(-realDt * 4.5);
     this.focus.x += (target.x - this.focus.x) * follow;
     this.focus.y += (target.y - this.focus.y) * (1 - Math.exp(-realDt * 6));
 
-    const ppm = Math.min(cssH / 8.5, cssW / 13) * dpr * this.zoom;
+    const zoom = Math.exp(Math.log(this.zoom) * (1 - cine) + Math.log(0.016) * cine);
+    const ppm = Math.min(cssH / 8.5, cssW / 13) * dpr * zoom;
     const camRot = state.ship.pitch * 0.5;
     const cos = Math.cos(camRot);
     const sin = Math.sin(camRot);
@@ -149,7 +158,7 @@ export class Renderer {
       time: state.seconds,
       grain: 0.035 + sky.darkness * 0.02,
       vignette: 0.75 + sky.darkness * 0.5,
-      dread: 0,
+      dread: state.story?.dread ?? 0,
       screenToShip: new Float32Array([inverse.a, inverse.b, 0, inverse.c, inverse.d, 0, inverse.e, inverse.f, 1]),
       lights,
     });
@@ -329,4 +338,9 @@ function roomClip(room) {
 
 function clipAt(x, y) {
   return roomClip(roomContaining(x, y + 0.05) ?? ROOMS.find((room) => x >= room.x0 && x <= room.x1 && y >= room.y - 0.3 && y <= room.ceil));
+}
+
+function smoothstep(t) {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
 }
