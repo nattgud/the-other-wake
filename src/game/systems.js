@@ -1040,12 +1040,18 @@ export const PORTHOLES = Object.entries(PORTHOLE_XS).flatMap(([roomId, xs]) => x
 
 // What the echo sounder in the chart room reads, in fathoms; null is "no bottom".
 // Mid-Atlantic there is no bottom it can reach, so anything it finds is not the sea floor.
-export function soundingDepth(state) {
+// The things that only lurk under her (not a strike on its way, not one going by) take
+// fright when someone looks out at them: they are gone, and the sounder goes quiet.
+export const SHY = new Set(["scrape", "soundings", "knock", "blackout"]);
+
+export function soundingDepth(state, { shyOnly = false } = {}) {
   const story = state.story;
   if (!story) return null;
   const t = state.seconds;
+  const fled = story.fled && t < story.fled.until;
   let depth = null;
   for (const ev of story.active) {
+    if (SHY.has(ev.type) ? fled && !shyOnly : shyOnly) continue;
     let d = null;
     if (ev.type === "scrape") d = 1.2 + Math.sin(t * 0.7) * 0.4;
     else if (ev.type === "pass") d = Math.max(0.8, Math.abs(ev.hitAt - t) * 1.1);
@@ -1056,6 +1062,7 @@ export function soundingDepth(state) {
     else if (ev.type === "lights") d = 160 + Math.sin(t * 0.2) * 30;
     if (d !== null && (depth === null || d < depth)) depth = d;
   }
+  if (shyOnly) return depth;
   // And whatever can be seen going by under her, the sounder finds too
   const g = story.glimpse;
   if (g && (g.kind === "shadow" || g.kind === "pass") && t >= g.from && t <= g.until) depth = Math.min(depth ?? Infinity, g.close ? 2 : 5);

@@ -374,10 +374,27 @@ export function drawLeviathan(ctx, view, state, conditions, fx = {}) {
 // Whatever the echo sounder finds is really there: look out of a porthole and it is under
 // her, a back in the dark at the depth the dial shows, keeping pace with her.
 const sounded = { fade: 0, at: 0, depth: 6 };
+const FLEE = 1.8; // seconds it takes to swim out of sight
 function soundedBody(state) {
   const now = performance.now() / 1000;
   const dt = Math.min(0.1, Math.max(0, now - sounded.at));
   sounded.at = now;
+  const t = state.seconds;
+  // Looked at, it swims off: a lunge out of sight, sideways and down, in under two seconds
+  const fled = state.story?.fled;
+  const since = fled ? t - fled.at : Infinity;
+  if (since >= 0 && since < FLEE) {
+    const k = since / FLEE;
+    sounded.fade = 0;
+    const top = KEEL_Y - 0.3 - Math.min(sounded.depth * 1.83, 22) * 0.45 - k * k * 14;
+    const cx = 48 + Math.sin(fled.at * 0.12) * 40 + fled.dir * k * k * 520;
+    const back = (u) => top - (1 - Math.sqrt(Math.max(0, 1 - u * u))) * 18 + Math.abs(Math.sin(u * 17 + 0.4)) * 0.9 + Math.sin(u * 5 + t * 0.05) * 0.6;
+    const backAt = (x) => {
+      const u = (x - cx) / 260;
+      return Math.abs(u) >= 1 ? -Infinity : back(u);
+    };
+    return { p: 0.5, fade: 1 - k * k, cx, top, back, backAt, pore: 3.5, sheen: 0.7 };
+  }
   const depth = state.story?.glimpse?.kind === "pass" ? null : soundingDepth(state);
   // The lights event sounds far too deep to see: it has its own lights below
   const here = depth !== null && depth < 60;
@@ -385,8 +402,7 @@ function soundedBody(state) {
   sounded.fade += ((here ? 1 : 0) - sounded.fade) * Math.min(1, dt * 0.8);
   if (sounded.fade < 0.02) return null;
   const fade = sounded.fade;
-  const t = state.seconds;
-  const cx = 48 + Math.sin(t * 0.03) * 40;
+  const cx = 48 + Math.sin(t * 0.12) * 40;
   // Fathoms to metres, squeezed so the deeper readings still sit where a porthole can see
   const top = KEEL_Y - 0.3 - Math.min(sounded.depth * 1.83, 22) * 0.45;
   const back = (u) => top - (1 - Math.sqrt(Math.max(0, 1 - u * u))) * 18 + Math.abs(Math.sin(u * 17 + 0.4)) * 0.9 + Math.sin(u * 5 + t * 0.05) * 0.6;

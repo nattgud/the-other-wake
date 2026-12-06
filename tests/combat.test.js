@@ -284,3 +284,15 @@ test("adrift: in the calm the boat can be lowered and the ship left", async () =
   hold(state, player, "abandon", 5.5);
   assert.equal(state.outcome?.type, "adrift");
 });
+
+test("whatever lurks under her swims off as soon as someone looks out, and the sounder goes quiet", async () => {
+  const { soundingDepth } = await import("../src/game/systems.js");
+  const { state, player } = voyage(11);
+  state.clock = 200;
+  state.story.active.push({ id: 900, type: "soundings", started: state.seconds, until: state.seconds + 100 });
+  assert.ok(soundingDepth(state) !== null);
+  Object.assign(player, { x: 86, y: FLOORS.main, mode: "walk", peering: { x: 86, y: FLOORS.main } });
+  step(state, 2.2);
+  assert.ok(state.story.fled, "it fled");
+  assert.equal(soundingDepth(state), null);
+});

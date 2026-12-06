@@ -1015,6 +1015,11 @@ function playEvent(event) {
     document.body.classList.add("rewinding");
     setTimeout(() => document.body.classList.remove("rewinding"), 13000);
   }
+  if (event.type === "fled") {
+    // A huge body turning away under the keel: a heave through the plating and a rush of water
+    renderer.shake = Math.max(renderer.shake, 0.5);
+    sound.play("groan", { volume: 0.7 });
+  }
   if (event.type === "colossus") {
     renderer.colossusFrames = 3;
     sound.play("scare", { volume: 0.9 });

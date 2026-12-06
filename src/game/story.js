@@ -25,6 +25,7 @@ import {
   storyHooks,
   strike,
   tripBreaker,
+  soundingDepth,
 } from "./systems.js";
 
 // Places only the story uses. y is the floor you stand on.
@@ -455,7 +456,7 @@ const EVENTS = {
         sound(state, "ping", STORY_SPOTS.sounder.x, FLOORS.bridge);
       }
     },
-    alerts: (state, ev) => [alert(1, `story-${ev.id}`, "Echo sounder flashing", "Something under her, where there should be two miles of water", "Read the sounder (Chart Room, behind the wheelhouse)", STORY_SPOTS.sounder)],
+    alerts: (state, ev) => (state.story.fled && state.seconds < state.story.fled.until ? [] : [alert(1, `story-${ev.id}`, "Echo sounder flashing", "Something under her, where there should be two miles of water", "Read the sounder (Chart Room, behind the wheelhouse)", STORY_SPOTS.sounder)]),
   },
 
   wireless: {
@@ -1180,6 +1181,16 @@ function stepPeering(state, dt) {
       continue;
     }
     player.peerT = (player.peerT ?? 0) + dt;
+    // Whatever lurks under her will not be looked at: as soon as the view is down there, it is gone
+    if (player.peerT >= 1.6 && !(story.fled && state.seconds < story.fled.until)) {
+      const lurking = soundingDepth(state, { shyOnly: true });
+      if (lurking !== null && lurking < 60) {
+        story.fled = { at: state.seconds, until: state.seconds + 75, dir: player.x < 48 ? -1 : 1, depth: lurking };
+        state.events.push({ type: "fled" });
+        log(state, "Under her, something the size of a street turns away from the glass and is gone, faster than anything that big can move. The echo sounder goes quiet.", 2);
+        omen(state, 0.03);
+      }
+    }
     if (player.peerT < 2.5 || state.seconds < (story.peerNext ?? 0) || story.glimpse || state.clock < 40 || state.clock >= REVEAL_AT) continue;
     const faces = story.count.face ?? 0;
     const face = state.clock > 140 && (faces === 0 || random(state) < 0.35) && state.seconds > (story.faceNext ?? 0);
