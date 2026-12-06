@@ -599,6 +599,19 @@ const SYNTHS = {
     noiseBurst(ctx, system, out, when, 2.4, "lowpass", 500, 0.6, 0.9 * volume, 0.003);
     for (const f of [173, 241, 389]) tone(ctx, out, when + 0.01, f, 2, 0.05 * volume, "triangle", 0.004);
   },
+  wet(ctx, out, when, volume, system) {
+    // Water where there should be none: a slap on the plates, then slow, heavy dripping
+    noiseBurst(ctx, system, out, when, 0.35, "lowpass", 500, 0.9, 0.6 * volume, 0.01);
+    for (let i = 0; i < 9; i += 1) {
+      const t = when + 0.6 + i * (0.35 + Math.random() * 0.4);
+      const osc = ctx.createOscillator();
+      osc.frequency.setValueAtTime(900 + Math.random() * 500, t);
+      osc.frequency.exponentialRampToValueAtTime(1800 + Math.random() * 600, t + 0.05);
+      osc.connect(envelope(ctx, out, t, 0.002, 0, 0.07, 0.12 * volume));
+      osc.start(t);
+      osc.stop(t + 0.1);
+    }
+  },
   boarders(ctx, out, when, volume, system) {
     // Something wet slapping onto the deck, then many hard feet, then a shriek
     noiseBurst(ctx, system, out, when, 0.5, "lowpass", 700, 0.8, 0.7 * volume, 0.01);

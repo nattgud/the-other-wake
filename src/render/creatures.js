@@ -1,6 +1,6 @@
 // What comes aboard, what reaches over her side at dawn, and the crew's guns.
 // Ship-local coordinates (metres, y up) unless noted.
-import { FLOORS } from "../game/ship.js";
+import { FLOORS, roomAt } from "../game/ship.js";
 import { hash } from "../game/world.js";
 
 const TAU = Math.PI * 2;
@@ -20,6 +20,10 @@ export function boarderReveal(state, b, flash = 0, shots = []) {
 
 export function drawBoarders(ctx, state, time, emissive = false, fx = {}) {
   for (const b of state.boarders ?? []) {
+    if (b.kind === "wet") {
+      if (!emissive) drawWetOne(ctx, b, time);
+      continue;
+    }
     const age = state.seconds - b.born;
     const grown = Math.min(1, age / 2);
     const cx = b.x;
@@ -76,6 +80,182 @@ export function drawBoarders(ctx, state, time, emissive = false, fx = {}) {
     ctx.stroke();
     if (boarderReveal(state, b, fx.flash ?? 0, fx.shots) > 0) drawBoarderTrue(ctx, b, time);
   }
+}
+
+// ───────────── the wet ones: only where they have been ─────────────
+// Marks are kept here, on this screen only: each wet one leaves a mark every half metre,
+// in runs along the floor, up the wall behind, across the ceiling.
+const trails = new Map();
+const TRAIL_LIFE = 50;
+const STEP = 0.55;
+
+function surfaceOf(b, n) {
+  if (b.mode === "climb") return "floor";
+  const r = hash(b.id, Math.floor(n / 4));
+  return r < 0.42 ? "floor" : r < 0.66 ? "wall" : "ceiling";
+}
+
+function markAt(b, surface) {
+  const room = roomAt(b.x, b.y);
+  if (surface === "ceiling" && room && !room.open) return { x: b.x, y: room.ceil - 0.03, surface };
+  if (surface === "wall") return { x: b.x, y: b.y + 0.7 + hash(b.id, Math.floor(b.stride * 3)) * 0.9, surface };
+  return { x: b.x, y: b.y + 0.02, surface: "floor" };
+}
+
+// Lay down new marks and forget old ones. Call once a frame.
+function updateTrails(state, time) {
+  for (const b of state.boarders ?? []) {
+    if (b.kind !== "wet") continue;
+    let t = trails.get(b.id);
+    if (!t) trails.set(b.id, (t = { n: Math.floor(b.stride / STEP), marks: [] }));
+    const n = Math.floor(b.stride / STEP);
+    if (n !== t.n) {
+      t.n = n;
+      const mark = markAt(b, surfaceOf(b, n));
+      t.marks.push({ ...mark, at: time, seed: b.id * 131 + n });
+      if (t.marks.length > 160) t.marks.shift();
+    }
+    t.current = markAt(b, surfaceOf(b, n));
+  }
+  for (const [id, t] of trails) {
+    t.marks = t.marks.filter((m) => time - m.at < TRAIL_LIFE && m.at <= time + 1);
+    if (!t.marks.length && !state.boarders?.some((b) => b.id === id)) trails.delete(id);
+  }
+}
+
+// A splayed wet print: a blot and too many long fingers
+function drawPrint(ctx, m, time) {
+  const age = time - m.at;
+  const fade = Math.min(1, (TRAIL_LIFE - age) / 15);
+  const flat = m.surface === "wall" ? 1 : 0.28;
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate((hash(m.seed, 1) - 0.5) * (m.surface === "wall" ? 1.2 : 0.3));
+  ctx.scale(1, flat);
+  ctx.fillStyle = `rgba(6, 14, 18, ${0.55 * fade})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 0.13, 0.11, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(6, 14, 18, ${0.5 * fade})`;
+  ctx.lineCap = "round";
+  const fingers = 5 + Math.floor(hash(m.seed, 2) * 3);
+  for (let f = 0; f < fingers; f += 1) {
+    const a = -Math.PI * 0.95 + (f / (fingers - 1)) * Math.PI * 0.9 + (hash(m.seed, f + 3) - 0.5) * 0.3;
+    const len = 0.22 + hash(m.seed, f + 9) * 0.22;
+    ctx.lineWidth = 0.035;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 0.08, -Math.sin(a) * 0.08);
+    ctx.quadraticCurveTo(Math.cos(a) * len * 0.6, -Math.sin(a) * len * 0.6 + 0.03, Math.cos(a + 0.2) * len, -Math.sin(a + 0.2) * len);
+    ctx.stroke();
+  }
+  // Wet sheen: catches whatever light there is
+  ctx.fillStyle = `rgba(190, 220, 230, ${0.35 * fade})`;
+  ctx.beginPath();
+  ctx.ellipse(-0.03, 0.03, 0.05, 0.025, 0.4, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  // Fresh marks run: down the wall, and off the ceiling in drops
+  if (m.surface === "wall" && age < 20) {
+    ctx.strokeStyle = `rgba(6, 14, 18, ${0.4 * fade})`;
+    ctx.lineWidth = 0.02;
+    for (let k = 0; k < 3; k += 1) {
+      const run = Math.min(0.7, age * 0.05) * (0.5 + hash(m.seed, k + 20));
+      const rx = m.x + (hash(m.seed, k + 21) - 0.5) * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(rx, m.y - 0.05);
+      ctx.lineTo(rx, m.y - 0.05 - run);
+      ctx.stroke();
+    }
+  }
+  if (m.surface === "ceiling" && age < 25) drawDrips(ctx, m.x, m.y, m.seed, time, 0.6 * fade, 2);
+}
+
+function drawDrips(ctx, x, top, seed, time, alpha, count) {
+  const floor = FLOORS_BELOW(x, top);
+  for (let k = 0; k < count; k += 1) {
+    const period = 0.9 + hash(seed, k + 30) * 1.1;
+    const phase = ((time + hash(seed, k + 31) * period) % period) / period;
+    const dx = x + (hash(seed, k + 32) - 0.5) * 0.3;
+    const fall = phase * phase;
+    const y = top - fall * (top - floor);
+    ctx.fillStyle = `rgba(180, 210, 220, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(dx, y, 0.018, 0.035, 0, 0, TAU);
+    ctx.fill();
+    if (phase > 0.92) {
+      ctx.strokeStyle = `rgba(180, 210, 220, ${alpha * 0.6})`;
+      ctx.lineWidth = 0.01;
+      ctx.beginPath();
+      ctx.ellipse(dx, floor + 0.01, 0.06 + (phase - 0.92) * 2, 0.012, 0, 0, TAU);
+      ctx.stroke();
+    }
+  }
+}
+
+function FLOORS_BELOW(x, y) {
+  const room = roomAt(x, y - 0.1);
+  return room ? room.y : y - 2;
+}
+
+export function drawWetTrails(ctx, state, time) {
+  updateTrails(state, time);
+  for (const t of trails.values()) for (const m of t.marks) drawPrint(ctx, m, time);
+}
+
+// Where it is now: water dripping from nothing, and in lantern light, steam, and in the
+// steam the shape of it: a long, thin, stooped thing, hanging head down where it clings.
+function drawWetOne(ctx, b, time) {
+  const t = trails.get(b.id);
+  const here = t?.current ?? { x: b.x, y: b.y, surface: "floor" };
+  if (here.surface === "ceiling") drawDrips(ctx, b.x, here.y, b.id * 7 + Math.floor(time), time, 0.75, 4);
+  else drawDrips(ctx, b.x, b.y + 2.1, b.id * 7, time, 0.5, 2);
+  const steam = b.steam ?? 0;
+  if (steam <= 0.02) return;
+  const hanging = here.surface === "ceiling";
+  const baseY = hanging ? here.y : b.y;
+  const dirY = hanging ? -1 : 1;
+  // Steam pouring off it
+  for (let i = 0; i < 18; i += 1) {
+    const life = (time * (0.6 + hash(b.id, i) * 0.5) + hash(i, b.id)) % 1;
+    const px = b.x + (hash(b.id, i + 40) - 0.5) * 0.7 + Math.sin(time * 2 + i) * 0.1;
+    const py = baseY + dirY * (0.2 + hash(b.id, i + 41) * 1.9) + life * 0.8;
+    ctx.fillStyle = `rgba(225, 230, 232, ${0.22 * steam * (1 - life)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, 0.12 + life * 0.25, 0, TAU);
+    ctx.fill();
+  }
+  // Its outline, in the steam
+  ctx.save();
+  ctx.translate(b.x, baseY);
+  ctx.scale(b.facing || 1, dirY);
+  ctx.strokeStyle = `rgba(215, 228, 230, ${0.55 * steam})`;
+  ctx.fillStyle = `rgba(150, 170, 175, ${0.18 * steam})`;
+  ctx.lineWidth = 0.025;
+  ctx.lineCap = "round";
+  const sway = Math.sin(time * 1.3 + b.id) * 0.05;
+  ctx.beginPath();
+  ctx.moveTo(-0.12, 0.05);
+  ctx.quadraticCurveTo(-0.22, 1.1, 0.05 + sway, 1.75);
+  ctx.quadraticCurveTo(0.35 + sway, 2.15, 0.6 + sway, 2.0); // the head, bent far over and down
+  ctx.quadraticCurveTo(0.45, 1.6, 0.18, 1.5);
+  ctx.quadraticCurveTo(0.1, 0.8, 0.14, 0.05);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Arms too long, the hands trailing on the floor
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(0.05, 1.6);
+    ctx.quadraticCurveTo(0.3 * side + sway, 0.9, 0.45 * side, 0.02);
+    ctx.stroke();
+    for (let f = 0; f < 6; f += 1) {
+      ctx.beginPath();
+      ctx.moveTo(0.45 * side, 0.02);
+      ctx.lineTo(0.45 * side + (f - 2.5) * 0.07, -0.01);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 // What the flash shows: a hanging knot of translucent folds taller than a man, held up on

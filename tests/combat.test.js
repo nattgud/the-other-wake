@@ -124,3 +124,63 @@ test("an unsealed torn hold floods its neighbours", async () => {
   step(state, 240);
   assert.ok(others() > 60, `neighbours took ${others()} t`);
 });
+
+test("a wet one cannot be hit in the dark, steams in lantern light, and keeps off the furnaces", async () => {
+  const { spawnWet } = await import("../src/game/combat.js");
+  const { state, player } = voyage(9);
+  Object.assign(player, { x: 20, y: FLOORS.main, mode: "walk", room: "aft-well", rifle: true, rounds: 15, carrying: false });
+  spawnWet(state, 1);
+  const b = state.boarders[0];
+  assert.equal(b.kind, "wet");
+  Object.assign(b, { x: 25, y: FLOORS.main, born: -10, stun: 99 });
+  let hits = 0;
+  for (let i = 0; i < 12; i += 1) {
+    player.cool = 0;
+    const before = b.hp;
+    act(state, player, "shoot");
+    if (b.hp < before || !state.boarders.length) hits += 1;
+    if (!state.boarders.length) break;
+    b.hp = 4;
+  }
+  assert.ok(hits <= 6, `${hits} of 12 hit in the dark`);
+  // With a lantern it steams and backs off
+  player.carrying = true;
+  b.stun = 0;
+  b.x = 22;
+  step(state, 1);
+  assert.ok(b.steam > 0.5, "steaming");
+  assert.ok(b.x > 22, "backing away");
+  // Hot stokehold: it will not go in
+  player.carrying = false;
+  Object.assign(player, { x: 49, y: FLOORS.tank, room: "stokehold" });
+  Object.assign(b, { x: 39, y: FLOORS.tank, steam: 0 });
+  step(state, 8);
+  assert.ok(b.x <= 41.01, `it kept out of the stokehold (x ${b.x.toFixed(1)})`);
+});
+
+test("the hull's Morse, taken down, foretells a strike that shoring can take", async () => {
+  const { startEvent } = await import("../src/game/story.js");
+  const { getCompartment } = await import("../src/game/systems.js");
+  const { state, player } = voyage(4);
+  state.clock = 300;
+  const ev = startEvent(state, "signal", { wind: 5, waves: 1, rain: 0 });
+  const c = getCompartment(ev.listen);
+  Object.assign(player, { x: (c.x0 + c.x1) / 2, y: c.bottom < FLOORS.tank ? FLOORS.tank : FLOORS.tween, mode: "walk" });
+  for (let i = 0; i < 400 && !ev.taken; i += 1) {
+    const action = actionsFor(state, player).find((a) => a.id === `listen-${ev.id}`);
+    assert.ok(action, "can listen here");
+    const t = ((state.seconds + action.gauge.offset) / action.gauge.period) % 1;
+    const v = t < 0.5 ? t * 2 : 2 - t * 2;
+    if (v > action.gauge.zone[0] + 0.02 && v < action.gauge.zone[1] - 0.02) action.run(0.1);
+    stepVoyage(state, 0.05, {});
+  }
+  const foretold = state.story.active.find((e) => e.type === "foretold");
+  assert.ok(foretold, "a strike is foretold");
+  state.systems.shored = { [foretold.comp]: true };
+  const before = state.systems.breaches.length;
+  const end = foretold.until + 5;
+  while (state.seconds < end) stepVoyage(state, 0.1, {});
+  assert.ok(!state.systems.shored[foretold.comp], "the shores took it");
+  assert.equal(state.systems.breaches.filter((b) => b.comp === foretold.comp).length, 0);
+  assert.ok(state.systems.breaches.length >= before - 1);
+});

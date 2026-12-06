@@ -2,8 +2,9 @@
 // things nobody aboard can explain. Most of them ask somebody to go somewhere and do
 // something; a few only knock. Near dawn the thing beneath the Merrow shows itself.
 import { FLOORS, HATCHES, getRoom } from "./ship.js";
-import { REVEAL_AT, clamp } from "./world.js";
-import { FINALE_SECONDS, finaleTime, spawnBoarders } from "./combat.js";
+import { REVEAL_AT, clamp, formatClock } from "./world.js";
+import { FINALE_SECONDS, finaleTime, spawnBoarders, spawnWet } from "./combat.js";
+import { timeScale } from "./sim.js";
 import {
   COMPARTMENTS,
   HATCH_NAME,
@@ -84,6 +85,8 @@ const OMENS = {
   rogue: "A great sea",
   torn: "Torn open",
   boarding: "The light bends",
+  wet: "Wet marks",
+  signal: "Long and short",
 };
 
 function remember(state, title, text) {
@@ -205,6 +208,31 @@ const MESSAGES = [
   "Shore station Valentia to SS Merrow: no vessel Calder Bay has been registered since 1871. Please confirm your position.",
   "No message. Only the slow tapping that is not Morse — until you realise it is spelling MERROW, over and over.",
 ];
+
+// The hull speaks: knocks in Morse, from outside, below the waterline
+const MORSE = {
+  A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--",
+  N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-", V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..",
+  0: "-----", 1: ".----", 2: "..---", 3: "...--", 4: "....-", 5: ".....", 6: "-....", 7: "--...", 8: "---..", 9: "----.",
+};
+export function toMorse(text) {
+  return text.toUpperCase().split(" ").map((word) => [...word].map((ch) => MORSE[ch] ?? "").filter(Boolean).join(" ")).join(" / ");
+}
+// What it says once it has stopped warning them
+const HULL_WORDS = ["TWENTY THREE ABOARD", "GIVE HIM BACK", "COME DOWN {NAME}"];
+function lettersSoFar(text, count) {
+  let out = "";
+  for (const ch of text) {
+    if (count <= 0) break;
+    out += ch;
+    if (ch !== " ") count -= 1;
+  }
+  return out;
+}
+// Where in a compartment you can put your ear to the plating: its lowest deck
+function lowestFloor(c) {
+  return c.bottom < FLOORS.tank ? FLOORS.tank : FLOORS.tween;
+}
 
 // ───────────────────────────── the events ─────────────────────────────
 // weight is per act; when() can veto; start() sets ev.until for anything that lasts.
@@ -544,7 +572,12 @@ const EVENTS = {
     // It comes when the screw turns
     bias: (state) => 0.4 + state.systems.speed / 7,
     start(state, ev) {
-      if (state.story.forewarned) {
+      if (state.story.foretold) {
+        // Exactly where and when the hull said it would
+        ev.comp = state.story.foretold;
+        state.story.foretold = null;
+        ev.hitAt = state.seconds + 1.5;
+      } else if (state.story.forewarned) {
         state.story.forewarned = false;
         ev.warned = true;
         ev.hitAt = state.seconds + 20;
@@ -559,10 +592,19 @@ const EVENTS = {
       if (ev.hit || state.seconds < ev.hitAt) return;
       ev.hit = true;
       const s = state.systems;
-      const where = pick(state, COMPARTMENTS);
+      const where = ev.comp ? getCompartment(ev.comp) : pick(state, COMPARTMENTS);
       let rate = (0.45 + random(state) * 0.4) * (0.5 + s.speed / 10);
       const stopped = s.telegraph === "stop" && s.speed < 3;
       if (stopped) rate *= 0.35;
+      // Plating shored up ahead of time takes the blow
+      if (s.shored?.[where.id]) {
+        delete s.shored[where.id];
+        state.events.push({ type: "sea", severity: 6, beam: 0.5 });
+        sound(state, "knock", 48, -6);
+        log(state, `It struck the ${where.name} exactly where the hull said it would. The shores you put in groan, bend, and hold.`, 1);
+        omen(state, 0.04);
+        return;
+      }
       const breach = addBreach(state, where.id, rate, "plating");
       state.events.push({ type: "sea", severity: stopped ? 5 : 9, beam: 0.5 });
       sound(state, "knock", 48, -6);
@@ -721,6 +763,123 @@ const EVENTS = {
     },
   },
 
+  // The hull speaks. The knocking is Morse, and it is loudest low down in one compartment.
+  // Copy it there and it tells you where and when it will strike next, and you can shore
+  // the plating and stop the engine in time. Later it stops warning, and says other things.
+  signal: {
+    weight: [0, 0.5, 1.2, 1.1],
+    cooldown: 380,
+    when: (state) => state.clock > 200 && state.clock < REVEAL_AT - 40 && !state.story.active.some((ev) => ev.type === "foretold"),
+    start(state, ev) {
+      const story = state.story;
+      const decoded = story.decoded ?? 0;
+      const holds = COMPARTMENTS.filter((c) => c.id !== "tunnel" && !state.systems.sealed?.[c.id]);
+      ev.listen = pick(state, holds).id;
+      ev.until = state.seconds + 90;
+      ev.progress = 0;
+      if (decoded < 2) {
+        ev.target = pick(state, holds).id;
+        ev.at = Math.round(state.clock + 25 + random(state) * 15);
+        ev.text = `${getCompartment(ev.target).name.split(" ")[0]} ${formatClock(ev.at).replace(":", "")}`;
+      } else {
+        const name = (Object.values(state.players)[0]?.name ?? "WATCH").toUpperCase().replace(/[^A-Z ]/g, "");
+        ev.text = HULL_WORDS[Math.min(HULL_WORDS.length - 1, decoded - 2)].replace("{NAME}", name);
+      }
+      ev.morse = toMorse(ev.text);
+      ev.nextTap = state.seconds + 2;
+      log(state, decoded === 0
+        ? `The knocking is back, and it is not random: long and short, long and short, over and over. It is loudest down in the ${getCompartment(ev.listen).name}. Someone should write it down.`
+        : `It is knocking in Morse again, loudest in the ${getCompartment(ev.listen).name}.`, 2);
+      omen(state, 0.03);
+    },
+    step(state, ev) {
+      if (state.seconds < ev.nextTap) return;
+      const c = getCompartment(ev.listen);
+      state.events.push({ type: "hull-morse", morse: ev.morse, x: (c.x0 + c.x1) / 2, y: lowestFloor(c) });
+      ev.nextTap = state.seconds + 6 + ev.morse.length * 0.32;
+    },
+    end(state, ev) {
+      if (!ev.taken) log(state, "The knocking stops. Nobody wrote it down.", 0);
+    },
+    actions(state, player, ev) {
+      const c = getCompartment(ev.listen);
+      if (player.mode !== "walk" || Math.abs(player.y - lowestFloor(c)) > 0.01 || compartmentAt(player.x, player.y)?.id !== c.id) return [];
+      const gauge = { period: 1.4, offset: ev.id * 0.23, zone: [0.4, 0.62] };
+      const letters = ev.text.replace(/ /g, "").length;
+      const got = Math.round(ev.progress * letters);
+      return [{
+        id: `listen-${ev.id}`, kind: "timing", gauge, enabled: true, progress: ev.progress,
+        label: `Ear to the plating · ${lettersSoFar(ev.text, got) || "…"}`,
+        hint: "Strike E as the needle crosses the mark, one letter at a time",
+        run() {
+          strike(state, player, gauge, () => (ev.progress = Math.min(1, (Math.round(ev.progress * letters) + 1) / letters)));
+          if (ev.progress < 0.999) return;
+          ev.done = true;
+          ev.taken = true;
+          const story = state.story;
+          story.decoded = (story.decoded ?? 0) + 1;
+          if (ev.target) {
+            story.active.push({ id: story.nextId++, type: "foretold", started: state.seconds, until: state.seconds + ((ev.at - state.clock) / timeScale(state)) * 60, comp: ev.target, at: ev.at });
+            const text = `The hull spells it out, knock by knock: ${ev.text}. It is telling you where it will strike her, and when.`;
+            log(state, text, 2);
+            state.events.push({ type: "beat", title: "The hull speaks", text, omen: true });
+            remember(state, "The hull speaks", text);
+          } else {
+            const text = `The hull spells it out, knock by knock: ${ev.text}.`;
+            log(state, text, 3);
+            state.events.push({ type: "beat", title: "The hull speaks", text, omen: true });
+            remember(state, "The hull speaks", text);
+            omen(state, 0.08);
+          }
+        },
+      }];
+    },
+    alerts(state, ev) {
+      const c = getCompartment(ev.listen);
+      return [alert(2, `story-${ev.id}`, `Knocking in Morse · ${c.name} · ${Math.ceil(ev.until - state.seconds)} s`, "It is saying something", `Go down into the ${c.name} and put your ear to the plating`, { x: (c.x0 + c.x1) / 2, y: lowestFloor(c) })];
+    },
+  },
+
+  // What the hull foretold. Never picked by the director; started when a message is taken.
+  foretold: {
+    weight: [0, 0, 0, 0],
+    cooldown: 0,
+    start() {},
+    end(state, ev) {
+      if (state.outcome) return;
+      state.story.foretold = ev.comp;
+      startEvent(state, "strike");
+    },
+    actions(state, player, ev) {
+      const s = state.systems;
+      const c = getCompartment(ev.comp);
+      if (s.shored?.[ev.comp] || player.mode !== "walk" || Math.abs(player.y - lowestFloor(c)) > 0.01 || compartmentAt(player.x, player.y)?.id !== c.id) return [];
+      const hasTimber = player.item === "timber";
+      ev.shore ??= 0;
+      return [{
+        id: `shore-${ev.id}`, kind: "hold", enabled: hasTimber, progress: ev.shore,
+        label: "Shore the plating ahead of it",
+        hint: hasTimber ? "Brace the timber against the frames before it strikes" : "You need a timber prop (Bosun's Store forward, or the carpenter's bench aft)",
+        run(dt) {
+          ev.shore = Math.min(1, ev.shore + dt / 5);
+          if (ev.shore < 1) return;
+          player.item = null;
+          s.shored ??= {};
+          s.shored[ev.comp] = true;
+          log(state, `The plating in the ${c.name} is shored up. Let it come.`, 0);
+        },
+      }];
+    },
+    alerts(state, ev) {
+      const s = state.systems;
+      const c = getCompartment(ev.comp);
+      const left = Math.max(0, Math.ceil(ev.until - state.seconds));
+      const ready = s.shored?.[ev.comp];
+      return [alert(ready ? 1 : 3, `story-${ev.id}`, `Foretold: the ${c.name} at ${formatClock(ev.at)} · ${left} s`, ready ? "Shored. Stop the engine when it comes" : "It will strike there. Moving, she will be holed badly",
+        ready ? "Set the engine to STOP before it strikes (Wheelhouse)" : `Shore the plating in the ${c.name} with a timber prop, and stop the engine in time`, ready ? STATIONS.telegraph : { x: (c.x0 + c.x1) / 2, y: lowestFloor(c) })];
+    },
+  },
+
   // Things that drink light come aboard: over the rail, or up out of a flooded hold.
   boarding: {
     weight: [0, 0.25, 0.9, 1.1],
@@ -729,6 +888,18 @@ const EVENTS = {
     start(state) {
       const flooded = COMPARTMENTS.some((c) => c.id !== "tunnel" && c.id !== "machinery" && state.systems.water[c.id] > 40);
       spawnBoarders(state, Math.max(1, Math.round(crewLoad(state) * (state.clock > 550 ? 1.5 : 1))), flooded && random(state) < 0.6 ? "hold" : "rail");
+    },
+  },
+
+  // The wet ones: out of flooded water, or through the seams of a hold that was sealed.
+  // A sealed hold is never quite done with: what is in there now comes up through it.
+  wet: {
+    weight: [0, 0.15, 0.8, 1],
+    cooldown: 360,
+    when: (state) => state.clock > 300 && !state.boarders?.some((b) => b.kind === "wet"),
+    bias: (state) => 1 + Object.values(state.systems.sealed ?? {}).filter(Boolean).length * 0.8,
+    start(state) {
+      spawnWet(state, Math.max(1, Math.round(crewLoad(state) * 0.8)));
     },
   },
 
@@ -984,8 +1155,10 @@ export function stepStory(state, dt, weather) {
 const SET_PIECES = [
   { at: 210, type: "pass" },
   { at: 320, type: "colossus" },
+  { at: 290, type: "signal" },
   { at: 440, type: "torn" },
-  { at: 510, type: "boarding" },
+  { at: 475, type: "wet" },
+  { at: 530, type: "boarding" },
   { at: 610, type: "pass" },
 ];
 

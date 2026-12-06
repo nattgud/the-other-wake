@@ -23,7 +23,7 @@ function layer(width, height, options) {
 function drinker(state, x, y, range = 6.5) {
   let best = null;
   for (const b of state.boarders ?? []) {
-    if (Math.abs(b.y + 1 - y) > 2.6) continue;
+    if (b.kind === "wet" || Math.abs(b.y + 1 - y) > 2.6) continue;
     const d = Math.hypot(b.x - x, b.y + 1.05 - y);
     if (d < range && (!best || d < best.d)) best = { d, x: b.x, y: b.y + 1.05, k: (1 - d / range) * Math.min(1, (state.seconds - b.born) / 2) };
   }
@@ -312,6 +312,7 @@ export class Renderer {
         rifle: Boolean(player.rifle),
         item: player.item,
         down: player.down > state.seconds,
+        drown: player.drown ?? 0,
       };
       result.push(display.view);
     }

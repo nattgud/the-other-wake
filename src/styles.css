@@ -362,6 +362,16 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
 }
 #carrying[hidden] { display: none; }
 #carrying.empty { color: #ff8a6a; }
+/* Drowning on a dry floor: the edges of sight fill with dark sea water */
+#drown {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 45%, rgba(10, 40, 45, 0) 20%, rgba(6, 28, 34, 0.75) 60%, rgba(2, 10, 14, 0.98) 100%);
+  transition: opacity 0.3s;
+  z-index: 5;
+}
 .action.primary { position: relative; }
 .action.primary::after {
   content: "";

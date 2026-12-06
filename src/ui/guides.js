@@ -10,6 +10,32 @@ export const GUIDES = {
       "If it seizes someone, shoot it or beat it off quickly, or it drags them away.",
     ],
   },
+  signal: {
+    title: "Knocking in Morse",
+    steps: [
+      "The knocking on the hull is Morse code: long and short.",
+      "Go down to the lowest deck of the compartment where it is loudest (follow the arrow) and put your ear to the plating.",
+      "Strike E as the needle crosses the mark, one letter at a time, until the whole message is down.",
+      "So far it has always told the truth.",
+    ],
+  },
+  foretold: {
+    title: "Foretold",
+    steps: [
+      "The hull has said where it will strike, and when.",
+      "Take a timber prop down into that compartment and hold E to shore the plating before it comes.",
+      "Then set the engine to STOP in time. Shored and stopped, she takes the blow.",
+    ],
+  },
+  wet: {
+    title: "Wet marks",
+    steps: [
+      "Something you cannot see is aboard. You can see where it has been: wet marks across the floor, up the wall, over the ceiling. Follow them with a light.",
+      "Lantern light makes it steam. Steaming, it shows, and it backs away from you. Carry a lantern (L), and keep it on it.",
+      "Shoot it while it steams. In the dark you will almost always miss.",
+      "It will not go near the furnaces while they burn. If it gets hold of you, you drown where you stand: hold E to tear free.",
+    ],
+  },
   torn: {
     title: "A hold torn open",
     steps: [
@@ -173,6 +199,8 @@ export const STATION_INFO = {
   struggle: ["Seized", "It has you. Fight, or be dragged away."],
   shoot: ["Rifle", "Fires at the nearest thing you can see, or cannot."],
   beat: ["Beat it off", "No rounds left: hit it with the rifle butt on the mark."],
+  listen: ["Hull plating", "Below the waterline. Whatever is knocking on the other side of it is close enough to touch."],
+  shore: ["Frames", "Brace a timber prop here before it strikes, and the plating will hold."],
   seal: ["Hold hatch", "Batten it and shore the bulkheads. The hold is lost; the ship need not be."],
   torn: ["Torn plating", "A hole the size of a door. Nothing you carry will close it."],
   peer: ["Porthole", "A small round window in the ship's side. Look out to see the sea around and under her."],

@@ -725,6 +725,11 @@ function updateActions(player) {
   $("action-hint").hidden = actions.length > 1;
   // What you carry: a prop, a shell, a rifle and how many rounds are left for it
   const carried = [player.item === "timber" ? "Timber prop · take it to a leak" : player.item === "shell" ? "4-inch shell · take it to the gun on the forecastle head" : null, player.rifle ? `Rifle · ${player.rounds ?? 0} rounds` : player.rounds ? `${player.rounds} rounds, no rifle` : null].filter(Boolean).join("  ·  ");
+  const drown = player.drown ?? 0;
+  if (Math.abs(($("drown").dataset.v ?? 0) - drown) > 0.02) {
+    $("drown").dataset.v = drown;
+    $("drown").style.opacity = drown > 0.01 ? (0.35 + drown * 0.65).toFixed(2) : "0";
+  }
   $("carrying").hidden = !carried;
   if ($("carrying").textContent !== carried) $("carrying").textContent = carried;
   $("carrying").classList.toggle("empty", Boolean(player.rifle) && !player.rounds);
@@ -965,6 +970,17 @@ function playEvent(event) {
     renderer.faceKind = event.kind;
     renderer.shake = Math.max(renderer.shake, 1.2);
     sound.play("scare", { volume: 1.2 });
+  }
+  if (event.type === "hull-morse") {
+    // Long and short, through the plating: a dot is a light tap, a dash a heavy blow
+    const unit = 0.2;
+    let t = 0;
+    for (const symbol of event.morse) {
+      if (symbol === ".") { sound.play("knock", { delay: t, volume: 0.45 }); t += unit * 2; }
+      else if (symbol === "-") { sound.play("knock", { delay: t, volume: 1 }); t += unit * 4; }
+      else if (symbol === " ") t += unit * 2;
+      else if (symbol === "/") t += unit * 4;
+    }
   }
   if (event.type === "colossus") {
     renderer.colossusFrames = 3;

@@ -8,7 +8,7 @@ import { COMPARTMENTS, STATIONS, soundingDepth, waterLevel } from "../game/syste
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
-import { drawBoarders, drawCarried, drawDeckGun, drawLimbs, drawShots } from "./creatures.js";
+import { drawBoarders, drawCarried, drawDeckGun, drawLimbs, drawShots, drawWetTrails } from "./creatures.js";
 import { ARMS } from "../game/combat.js";
 import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPasserBelow, drawPasserRidge, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
@@ -146,6 +146,7 @@ export function drawWorld(layers, view, state, conditions, fx) {
     }
   }
   drawFires(ctx, state, time, visible, false);
+  drawWetTrails(ctx, state, time);
   drawDeckGun(ctx, ARMS.gun.x + 0.6, ARMS.gun.y, Math.max(0, 1 - (time - (fx.gunAt ?? -9)) * 3));
   for (const player of fx.players) {
     if (player.down) {

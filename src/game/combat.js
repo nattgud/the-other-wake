@@ -220,6 +220,113 @@ export function spawnBoarders(state, count, from = "rail") {
   }
 }
 
+// ───────────────────────────── the wet ones ─────────────────────────────
+// They come up out of flooded water and through the seams of sealed hatches. Nobody sees
+// them; you see where they have been. Floors, walls and ceilings run wet in a trail, and
+// the trail always leads to someone. Lantern light makes them steam, and steaming they can
+// be seen, and shot, and they back away from it. They will not go near a lit furnace.
+const WET_SPEED = 1.15;
+const WET_STEAM_RANGE = 3.2;
+const DROWN_AFTER = 6;
+
+export function spawnWet(state, count = 1) {
+  const list = (state.boarders ??= []);
+  const s = state.systems;
+  const sealed = Object.keys(s.sealed ?? {}).filter((id) => s.sealed[id]);
+  let where = null;
+  let how = "";
+  for (let i = 0; i < count; i += 1) {
+    let x;
+    let y;
+    const flooded = ROOMS.filter((room) => {
+      const c = compartmentAt((room.x0 + room.x1) / 2, room.y);
+      return c && c.id !== "machinery" && !room.open && (s.water[c.id] ?? 0) > 40 && !s.sealed?.[c.id];
+    });
+    if (sealed.length && (random(state) < 0.6 || !flooded.length)) {
+      // Through the seams of a sealed hatch, onto the deck above it
+      const hatch = HATCHES.find((h) => h.id === HOLD_HATCH_OF[sealed[Math.floor(random(state) * sealed.length)]]);
+      x = hatch.x0 + random(state) * (hatch.x1 - hatch.x0);
+      y = FLOORS.main;
+      how = "seam";
+    } else {
+      const room = flooded.length ? flooded[Math.floor(random(state) * flooded.length)] : getRoom("hold2");
+      x = room.x0 + 1 + random(state) * (room.x1 - room.x0 - 2);
+      y = room.y;
+      how = "water";
+    }
+    list.push({ id: s.nextId++, kind: "wet", x, y, mode: "walk", connector: null, t: 0, dir: 0, hp: 4, born: state.seconds, hitAt: -9, stun: 0, seize: null, seizeT: 0, chew: 0, facing: 1, stride: 0, steam: 0 });
+    where ??= { x, y };
+  }
+  if (where) {
+    sound(state, "wet", where.x, where.y);
+    log(state, how === "seam"
+      ? `Water is running out from under the sealed hatch onto the ${roomName(where.x, where.y)}, and it does not run downhill. It runs towards the crew.`
+      : `In the ${roomName(where.x, where.y)} the water stirs, and wet marks start up out of it, across the floor and up the wall.`, 3);
+  }
+}
+
+const HOLD_HATCH_OF = { hold4: "hatch4", hold3: "hatch3", hold2: "hatch2", hold1: "hatch1" };
+
+// The engine and boiler rooms are a refuge while the furnaces burn
+function hot(state, x, y) {
+  return x > 41 && x < 57 && y < FLOORS.main && state.systems.furnaces.some((f) => f > 0.1);
+}
+
+// Lantern light on it: it steams, and shrinks away from whoever carries it
+function lanternOn(state, b) {
+  for (const p of Object.values(state.players)) {
+    if (!p.carrying || p.away || p.mode !== "walk" || Math.abs(p.y - b.y) > 0.01) continue;
+    if (Math.abs(p.x - b.x) < WET_STEAM_RANGE) return p;
+  }
+  for (const l of state.lanterns) {
+    if (!l.fallen && Math.abs(l.y - b.y) < 0.01 && Math.abs(l.x - b.x) < WET_STEAM_RANGE * 0.8) return l;
+  }
+  return null;
+}
+
+function stepWet(state, b, dt) {
+  const light = lanternOn(state, b);
+  b.steam = light ? Math.min(1, b.steam + dt * 3) : Math.max(0, b.steam - dt * 0.8);
+  if (b.seize) {
+    const victim = state.players[b.seize];
+    if (!victim || victim.away) {
+      b.seize = null;
+      return;
+    }
+    b.seizeT += dt;
+    victim.drown = Math.min(1, b.seizeT / DROWN_AFTER);
+    victim.x += (b.x - victim.x) * Math.min(1, dt * 3);
+    if (b.seizeT >= DROWN_AFTER) {
+      victim.seized = null;
+      victim.struggle = 0;
+      victim.drown = 0;
+      knockDown(state, victim, 10, "Your lungs fill with sea water, standing on dry plates. Then it lets you go, and you are on your knees, coughing up the North Atlantic.");
+      log(state, `${victim.name} is found half drowned in the ${roomName(victim.x, victim.y)}. The floor around them is soaked; the ceiling above them is soaked.`, 3);
+      sound(state, "seize", b.x, b.y);
+      state.boarders.splice(state.boarders.indexOf(b), 1);
+    }
+    return;
+  }
+  if (light && b.mode === "walk") {
+    // It shrinks back from the light
+    const floor = floorNameAt(b.y);
+    const span = floor ? walkableSpan(floor, b.x) : null;
+    if (span) {
+      const away = Math.sign(b.x - light.x) || 1;
+      b.x = clamp(b.x + away * WET_SPEED * 1.2 * dt, span.x0, span.x1);
+      b.stride += WET_SPEED * dt;
+      b.facing = away;
+    }
+    return;
+  }
+  const before = b.x;
+  stepHunter(state, b, dt, WET_SPEED);
+  if (hot(state, b.x, b.y)) {
+    b.x = before;
+    b.wander = b.x < 49 ? b.x - 6 : b.x + 6;
+  }
+}
+
 function targetOf(state, b) {
   let best = null;
   let bestCost = Infinity;
@@ -235,12 +342,12 @@ function targetOf(state, b) {
 }
 
 function stepBoarder(state, b, dt) {
-  const s = state.systems;
   if (state.seconds - b.born < 1.4) return; // still dragging itself over the rail
   if (b.stun > 0) {
     b.stun -= dt;
     return;
   }
+  if (b.kind === "wet") return stepWet(state, b, dt);
   if (b.seize) {
     const victim = state.players[b.seize];
     if (!victim || victim.away) {
@@ -265,6 +372,12 @@ function stepBoarder(state, b, dt) {
     }
     return;
   }
+  stepHunter(state, b, dt, BOARDER_SPEED);
+}
+
+// Hunting: along its own deck to whoever is nearest, by the stairs to another
+function stepHunter(state, b, dt, speed) {
+  const s = state.systems;
   const target = targetOf(state, b);
   if (b.mode === "climb") return climb(state, b, dt);
   const floor = floorNameAt(b.y);
@@ -281,7 +394,7 @@ function stepBoarder(state, b, dt) {
       target.working = null;
       target.peering = null;
       sound(state, "seize", b.x, b.y);
-      state.events.push({ type: "look", player: target.id, text: "It has you. Hold E to tear free, or shout for a rifle." });
+      state.events.push({ type: "look", player: target.id, text: b.kind === "wet" ? "Cold water closes over your face, out of nowhere. You are drowning. Hold E to tear free." : "It has you. Hold E to tear free, or shout for a rifle." });
       return;
     }
   } else if (target) {
@@ -317,7 +430,7 @@ function stepBoarder(state, b, dt) {
     if (Math.abs(b.wander - b.x) < 0.3) b.wander = span.x0 + random(state) * (span.x1 - span.x0);
     goal = b.wander;
     b.chew -= dt;
-    if (b.chew <= 0) {
+    if (b.chew <= 0 && b.kind !== "wet") {
       b.chew = 7 + random(state) * 5;
       const room = roomAt(b.x, b.y);
       const lamp = LAMPS.find((l) => !l.deck && l.room === room?.id && s.lampsOut[l.id] === undefined);
@@ -331,7 +444,7 @@ function stepBoarder(state, b, dt) {
     }
   }
   const dx = goal - b.x;
-  const step = Math.sign(dx) * Math.min(Math.abs(dx), BOARDER_SPEED * dt);
+  const step = Math.sign(dx) * Math.min(Math.abs(dx), speed * dt);
   b.x = clamp(b.x + step, span.x0, span.x1);
   if (Math.abs(step) > 1e-4) b.facing = Math.sign(step);
   b.stride += Math.abs(step);
@@ -378,11 +491,13 @@ function hurtBoarder(state, b, damage) {
   if (victim) {
     victim.seized = null;
     victim.struggle = 0;
+    victim.drown = 0;
   }
   state.boarders.splice(state.boarders.indexOf(b), 1);
   sound(state, "creature-die", b.x, b.y);
   state.events.push({ type: "corpse", x: b.x, y: b.y, facing: b.facing });
-  log(state, `The dark in the ${roomName(b.x, b.y)} comes apart. All the light it drank spills out at once, and then the lamps burn steady.`, 0);
+  if (b.kind === "wet") log(state, `Something in the ${roomName(b.x, b.y)} bursts like a wave against a wall. Gallons of sea water slap down onto the floor, and the wet marks stop.`, 0);
+  else log(state, `The dark in the ${roomName(b.x, b.y)} comes apart. All the light it drank spills out at once, and then the lamps burn steady.`, 0);
 }
 
 // ───────────────────────────── each step ─────────────────────────────
@@ -397,6 +512,7 @@ export function stepCombat(state, dt, weather) {
     player.cool = Math.max(0, (player.cool ?? 0) - dt);
     if (player.down && player.down <= state.seconds) player.down = 0;
     if (player.seized && !state.boarders?.some((b) => b.id === player.seized)) player.seized = null;
+    if (!player.seized && player.drown) player.drown = Math.max(0, player.drown - dt * 0.5);
   }
   for (const b of [...(state.boarders ?? [])]) stepBoarder(state, b, dt);
   if (state.clock >= REVEAL_AT) stepFinale(state, dt, weather);
@@ -416,6 +532,7 @@ function urgentActions(state, player) {
           const b = state.boarders?.find((entry) => entry.id === player.seized);
           player.seized = null;
           player.struggle = 0;
+          player.drown = 0;
           if (b) {
             b.seize = null;
             b.stun = 2;
@@ -443,7 +560,9 @@ function urgentActions(state, player) {
           player.rounds -= 1;
           player.cool = RIFLE_COOLDOWN;
           player.facing = Math.sign(target.x - player.x) || player.facing;
-          const hit = random(state) < (target.kind === "limb" ? 0.85 : 0.78);
+          // The wet ones can hardly be hit unless lantern light has them steaming
+          const chance = target.kind === "limb" ? 0.85 : target.ref.kind === "wet" ? (target.ref.steam > 0.3 ? 0.9 : 0.25) : 0.78;
+          const hit = random(state) < chance;
           state.events.push({ type: "shot", x0: player.x + player.facing * 0.5, y0: player.y + 1.35, x1: target.x, y1: target.y, hit, player: player.id });
           sound(state, "rifle", player.x, player.y);
           if (!hit) return;
@@ -637,10 +756,15 @@ function combatAlerts(state) {
   const list = [];
   for (const player of Object.values(state.players)) {
     if (!player.seized) continue;
-    list.push({ severity: 3, id: `seized-${player.id}`, title: `${player.name} is seized!`, detail: "It will drag them off", fix: "Shoot it or beat it off", where: { x: player.x, y: player.y }, guide: "boarders" });
+    const wet = state.boarders?.find((b) => b.id === player.seized)?.kind === "wet";
+    list.push({ severity: 3, id: `seized-${player.id}`, title: wet ? `${player.name} is drowning!` : `${player.name} is seized!`, detail: wet ? "Drowning on a dry floor" : "It will drag them off", fix: wet ? "Tear free, or bring a lantern and shoot" : "Shoot it or beat it off", where: { x: player.x, y: player.y }, guide: wet ? "wet" : "boarders" });
   }
   for (const b of state.boarders ?? []) {
     if (b.seize) continue;
+    if (b.kind === "wet") {
+      list.push({ severity: 3, id: `boarder-${b.id}`, title: `Wet marks · ${roomName(b.x, b.y)}`, detail: "Something unseen, leaving water wherever it goes. It is coming for the crew", fix: "Light it with a lantern so it steams, then shoot. It will not go near the furnaces", where: { x: b.x, y: Math.round(b.y * 100) / 100 }, guide: "wet" });
+      continue;
+    }
     list.push({ severity: 3, id: `boarder-${b.id}`, title: `The light is bending · ${roomName(b.x, b.y)}`, detail: "Something unseen drinks the lamps and hunts the crew", fix: "Shoot into the dark where the light runs: rifles in the captain's arms locker", where: { x: b.x, y: Math.round(b.y * 100) / 100 }, guide: "boarders" });
   }
   const f = state.story?.finale;
