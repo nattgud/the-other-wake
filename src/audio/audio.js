@@ -362,6 +362,33 @@ const SYNTHS = {
     tone(ctx, out, when, 42, 0.6, 0.5 * volume);
     noiseBurst(ctx, system, out, when + 0.05, 1.4, "lowpass", 1200, 0.5, 0.35 * volume, 0.04);
   },
+  alarm(ctx, out, when, volume) {
+    // Fire-alarm gong: a quick run of hard strokes
+    for (let i = 0; i < 6; i += 1) {
+      tone(ctx, out, when + i * 0.16, 880, 0.5, 0.09 * volume, "square");
+      tone(ctx, out, when + i * 0.16, 1310, 0.35, 0.05 * volume);
+    }
+  },
+  telegraph(ctx, out, when, volume, system) {
+    for (const d of [0, 0.22]) {
+      tone(ctx, out, when + d, 1180, 0.9, 0.1 * volume);
+      tone(ctx, out, when + d, 2360, 0.5, 0.04 * volume);
+    }
+    noiseBurst(ctx, system, out, when, 0.08, "bandpass", 1800, 2, 0.15 * volume);
+  },
+  valve(ctx, out, when, volume, system) {
+    noiseBurst(ctx, system, out, when, 0.25, "bandpass", 900, 4, 0.2 * volume);
+    tone(ctx, out, when, 140, 0.2, 0.12 * volume, "triangle");
+  },
+  door(ctx, out, when, volume, system) {
+    tone(ctx, out, when, 70, 0.6, 0.35 * volume);
+    noiseBurst(ctx, system, out, when, 0.3, "lowpass", 900, 0.7, 0.3 * volume);
+    tone(ctx, out, when + 0.35, 95, 0.4, 0.25 * volume);
+  },
+  timber(ctx, out, when, volume, system) {
+    noiseBurst(ctx, system, out, when, 0.12, "lowpass", 600, 0.8, 0.35 * volume);
+    tone(ctx, out, when, 160, 0.15, 0.15 * volume, "triangle");
+  },
   ui(ctx, out, when, volume) {
     tone(ctx, out, when, 660, 0.08, 0.05 * volume, "triangle");
   },

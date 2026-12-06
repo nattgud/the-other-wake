@@ -1,19 +1,18 @@
 import {
   CONNECTORS,
-  FIXTURES,
   FLOORS,
   PLAYER_RADIUS,
   connectorLength,
   connectorPoint,
   floorNameAt,
-  getRoom,
   roomAt,
   roomContaining,
   walkableSpan,
 } from "./ship.js";
-import { clamp, getSky, getWeather, lightningFlash, lightningStrikesBetween, seaHeight } from "./world.js";
+import { NIGHT_END, clamp, getSky, getWeather, lightningFlash, lightningStrikesBetween, seaHeight } from "./world.js";
+import { actionsFor, beamFactor, createSystems, pickAction, stepSystems, waterDepthAt } from "./systems.js";
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 export const MAX_HUNG_LANTERNS = 12;
 
 // Real minutes the whole night takes, by setting. The ship's clock runs 18:00 → 06:40.
@@ -37,7 +36,9 @@ export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "s
     ship: { pitch: 0, pitchVel: 0, heave: 0, heaveVel: 0, roll: 0, rollVel: 0 },
     players: {},
     lanterns: [],
-    log: [{ clock: startMinutes, text: "The evening watch begins. The glass is falling." }],
+    systems: createSystems(seed),
+    outcome: null,
+    log: [{ clock: startMinutes, text: "The evening watch begins. The glass is falling.", severity: 0 }],
     events: [],
   };
 }
@@ -59,6 +60,9 @@ export function addWatchkeeper(state, id, name = "Watchkeeper") {
     stride: 0,
     room: "wheelhouse",
     looking: null,
+    item: null,
+    selected: null,
+    working: null,
   };
   state.players[id] = player;
   return player;
@@ -81,9 +85,19 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
   if (dt === 0) return state;
   const previousSeconds = state.seconds;
   state.seconds += dt;
-  state.clock = Math.min(NIGHT_MINUTES, state.clock + (dt * timeScale(state) * timeWarp) / 60);
+  if (state.outcome) {
+    state.outcome.age = (state.outcome.age ?? 0) + dt;
+  } else {
+    // Time warp only hurries the clock; the ship's own troubles run in real seconds.
+    state.clock = Math.min(NIGHT_MINUTES, state.clock + (dt * timeScale(state) * timeWarp) / 60);
+  }
 
   const weather = getWeather(state.clock, state.seed);
+  stepSystems(state, dt, weather);
+  if (!state.outcome && state.clock >= NIGHT_END) {
+    state.outcome = { type: "survived", clock: state.clock, reason: "She has come through the night." };
+    state.log.push({ clock: state.clock, text: "Dawn. She is still afloat.", severity: 0 });
+  }
   stepShipMotion(state, dt, weather);
   for (const strike of lightningStrikesBetween(previousSeconds, state.seconds, state.seed, weather.rain)) {
     state.events.push({ type: "lightning", distance: strike.distance });
@@ -92,10 +106,7 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
   for (const player of Object.values(state.players)) {
     const input = inputs[player.id] ?? {};
     stepPlayer(state, player, input, dt);
-    if (input.interact) {
-      input.interact = false;
-      interact(state, player);
-    }
+    stepActions(state, player, input, dt);
     if (input.lantern) {
       input.lantern = false;
       handleLantern(state, player);
@@ -104,14 +115,41 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
   return state;
 }
 
+// Taps fire once on a press (or a choice from the list); holds work while the button is down.
+function stepActions(state, player, input, dt) {
+  const actions = actionsFor(state, player);
+  if (input.choose) {
+    player.selected = input.choose;
+    const chosen = actions.find((action) => action.id === input.choose);
+    input.choose = null;
+    if (chosen?.kind === "tap" && chosen.enabled) chosen.run(dt);
+  }
+  const current = pickAction(player, actions);
+  if (input.interact) {
+    input.interact = false;
+    if (current?.kind === "tap" && current.enabled) current.run(dt);
+  }
+  if (input.act && current?.kind === "hold" && current.enabled) {
+    current.run(dt);
+    player.working = current.id;
+  } else {
+    player.working = null;
+  }
+  if (player.selected && !actions.some((action) => action.id === player.selected)) player.selected = null;
+}
+
 function stepShipMotion(state, dt, weather) {
   const ship = state.ship;
   const t = state.seconds;
   const stern = seaHeight(10, t, weather.waves);
   const mid = seaHeight(48, t, weather.waves);
   const bow = seaHeight(86, t, weather.waves);
-  const targetPitch = Math.atan2(bow - stern, 76);
-  const targetHeave = (stern + mid * 2 + bow) / 4;
+  const systems = state.systems;
+  // Water aboard settles her lower and trims her by the head or stern.
+  let sink = systems.sinkage;
+  if (state.outcome?.type === "sunk") sink += (state.outcome.age ?? 0) ** 1.6 * 0.05;
+  const targetPitch = Math.atan2(bow - stern, 76) - systems.trim * (state.outcome?.type === "sunk" ? 1 + (state.outcome.age ?? 0) * 0.04 : 1);
+  const targetHeave = (stern + mid * 2 + bow) / 4 - sink;
   // A heavy ship answers the sea late: damped springs with ~6 s and ~4 s periods.
   const wPitch = (2 * Math.PI) / 6.2;
   const wHeave = (2 * Math.PI) / 4.2;
@@ -120,7 +158,7 @@ function stepShipMotion(state, dt, weather) {
   ship.heaveVel += (wHeave * wHeave * (targetHeave - ship.heave) - 2 * 0.4 * wHeave * ship.heaveVel) * dt;
   ship.heave += ship.heaveVel * dt;
   // Rolling is out of the plane of view; it is felt through stagger, creaks and swinging lamps.
-  const rollTarget = weather.waves * 0.045 * Math.sin(t * 0.57 + 0.8) * (0.7 + 0.3 * Math.sin(t * 0.13));
+  const rollTarget = (1 + beamFactor(systems.heading) * 2.5) * weather.waves * 0.045 * Math.sin(t * 0.57 + 0.8) * (0.7 + 0.3 * Math.sin(t * 0.13));
   const wRoll = (2 * Math.PI) / 11;
   ship.rollVel += (wRoll * wRoll * (rollTarget - ship.roll) - 2 * 0.12 * wRoll * ship.rollVel) * dt;
   ship.roll += ship.rollVel * dt;
@@ -163,7 +201,9 @@ function stepWalk(state, player, moveX, moveY, run, dt) {
 
   const pitch = state.ship.pitch;
   const roll = state.ship.roll;
-  const speed = run ? RUN_SPEED : WALK_SPEED;
+  // Wading is slow; deep water slower still.
+  const depth = waterDepthAt(state.systems, player.x, player.y);
+  const speed = (run ? RUN_SPEED : WALK_SPEED) * (1 - Math.min(0.75, depth / 1.6));
   const slope = -Math.sin(pitch);
   const moving = Math.abs(moveX) > 0.08;
   // Uphill is slower, downhill a little faster; standing still you brace but still creep.
@@ -171,6 +211,11 @@ function stepWalk(state, player, moveX, moveY, run, dt) {
   const target = moveX * speed * uphill + slope * (moving ? 2.4 : 1.4) + roll * (moving ? 0.6 : 0.25);
   player.vx += (target - player.vx) * Math.min(1, dt * (moving ? 7 : 10));
   const span = walkableSpan(floor, player.x);
+  if (span && floor === "tank" && !state.systems.wtDoorOpen) {
+    // A closed watertight door is a solid bulkhead.
+    if (player.x < 34) span.x1 = Math.min(span.x1, 34 - PLAYER_RADIUS);
+    else span.x0 = Math.max(span.x0, 34 + PLAYER_RADIUS);
+  }
   const nextX = player.x + player.vx * dt;
   if (span) {
     player.x = clamp(nextX, span.x0, span.x1);
@@ -254,18 +299,6 @@ function samePoint(a, b) {
   return Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
 }
 
-export function nearbyFixture(player) {
-  if (player.mode !== "walk") return null;
-  let best = null;
-  for (const fixture of FIXTURES) {
-    const room = getRoom(fixture.room);
-    if (!room || Math.abs(room.y - player.y) > 0.01) continue;
-    const distance = Math.abs(fixture.x - player.x);
-    if (distance <= INTERACT_RANGE && (!best || distance < Math.abs(best.x - player.x))) best = fixture;
-  }
-  return best;
-}
-
 export function nearbyLantern(state, player) {
   if (player.mode !== "walk") return -1;
   let bestIndex = -1;
@@ -281,20 +314,12 @@ export function nearbyLantern(state, player) {
   return bestIndex;
 }
 
-function interact(state, player) {
-  const fixture = nearbyFixture(player);
-  if (!fixture) return;
-  player.looking = { id: fixture.id, x: fixture.x };
-  state.events.push({ type: "look", player: player.id, text: fixture.look, fixture: fixture.id });
-  if (fixture.sound) state.events.push({ type: "sound", name: fixture.sound, x: fixture.x, y: player.y });
-}
-
 function handleLantern(state, player) {
   if (player.mode !== "walk") return;
   if (player.carrying) {
     if (state.lanterns.length >= MAX_HUNG_LANTERNS) return;
     const room = roomAt(player.x, player.y);
-    state.lanterns.push({ x: player.x, y: player.y, room: room?.id ?? null, hungAt: state.seconds });
+    state.lanterns.push({ x: player.x, y: player.y, room: room?.id ?? null, hungAt: state.seconds, fallen: false });
     player.carrying = false;
     state.events.push({ type: "sound", name: "lantern-hang", x: player.x, y: player.y });
     return;
@@ -318,7 +343,7 @@ export function drainEvents(state) {
 export function isValidVoyage(value) {
   return value && value.version === SAVE_VERSION && Number.isFinite(value.seconds) && Number.isFinite(value.clock) &&
     value.ship && Number.isFinite(value.ship.pitch) && value.players && typeof value.players === "object" &&
-    Array.isArray(value.lanterns) && Array.isArray(value.log);
+    Array.isArray(value.lanterns) && Array.isArray(value.log) && value.systems && typeof value.systems.water === "object";
 }
 
 export { PLAYER_RADIUS };

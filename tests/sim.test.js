@@ -91,7 +91,7 @@ test("a lantern can be hung and taken back", () => {
 test("using a fixture produces a look event", () => {
   const { state, player } = calmVoyage();
   player.x = 57.2;
-  stepVoyage(state, 1 / 60, { local: { interact: true } });
+  stepVoyage(state, 1 / 60, { local: { choose: "look-wheel" } });
   const looks = drainEvents(state).filter((e) => e.type === "look");
   assert.equal(looks.length, 1);
 });

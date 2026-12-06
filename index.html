@@ -25,12 +25,25 @@
             <button id="pause-button" class="icon-button" aria-label="Pause">❚❚</button>
           </div>
         </div>
+        <button id="ship-panel" aria-label="Open the ship's report">
+          <canvas id="ship-diagram"></canvas>
+          <div id="status-row">
+            <span id="st-freeboard" class="stat"></span>
+            <span id="st-steam" class="stat"></span>
+            <span id="st-speed" class="stat"></span>
+            <span id="st-heading" class="stat"></span>
+          </div>
+        </button>
+        <ol id="alerts" aria-live="polite"></ol>
         <div id="room-label" aria-live="polite"></div>
         <div id="subtitle" aria-live="polite"></div>
 
         <div id="stick-zone" aria-hidden="true">
           <div id="stick-base"><div id="stick-knob"></div></div>
         </div>
+        <div id="choices"></div>
+        <div id="action-hint"></div>
+        <div id="carrying" hidden>Carrying shoring timber</div>
         <div class="actions">
           <button id="lantern-button" class="action secondary" aria-label="Hang or take lantern">
             <span class="action-key">F</span><span class="action-label" id="lantern-label">Hang lantern</span>
@@ -39,7 +52,7 @@
             <span class="action-key">E</span><span class="action-label" id="action-label">—</span>
           </button>
         </div>
-        <div id="key-hints">A/D walk · Shift run · W/S ladders · E use · F lantern · scroll to zoom</div>
+        <div id="key-hints">A/D walk · Shift run · W/S ladders · hold E to work · 1–9 choose · F lantern · M ship's report</div>
       </div>
 
       <section id="title-screen" class="screen">
@@ -73,6 +86,38 @@
             <label class="menu-field"><span>Music</span><input id="vol-music" type="range" min="0" max="1" step="0.05" /></label>
             <label class="menu-field"><span>Effects</span><input id="vol-effects" type="range" min="0" max="1" step="0.05" /></label>
             <button id="quit-button" class="menu-button">Save and leave the ship</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="report-screen" class="overlay" hidden>
+        <div class="report">
+          <div class="report-head">
+            <h2>Ship's report</h2>
+            <button id="report-close" class="icon-button" aria-label="Close">✕</button>
+          </div>
+          <canvas id="report-diagram"></canvas>
+          <div class="report-body">
+            <div>
+              <h3>Damage and dangers</h3>
+              <ul id="report-alerts"></ul>
+            </div>
+            <div>
+              <h3>Ship's log</h3>
+              <ul id="report-log"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="end-screen" class="screen" hidden>
+        <div class="title-card">
+          <p class="kicker" id="end-time"></p>
+          <h1 id="end-title"></h1>
+          <p class="lede" id="end-reason"></p>
+          <ul id="end-log"></ul>
+          <div class="menu">
+            <button id="end-new" class="menu-button main">Begin a new watch</button>
           </div>
         </div>
       </section>

@@ -89,4 +89,4 @@ Each replaces a synthesised layer. The game still controls its volume (for examp
 
 ## Sounds
 
-`footstep-metal`, `footstep-wood`, `ladder`, `lantern-hang`, `lantern-take`, `bell`, `whistle`, `thunder`, `creak`, `wave-hit`, `ui`
+`footstep-metal`, `footstep-wood`, `ladder`, `lantern-hang`, `lantern-take`, `bell`, `whistle`, `thunder`, `creak`, `wave-hit`, `alarm` (fire or flooding alarm), `telegraph`, `valve`, `door` (watertight door), `timber` (picking up shoring timber), `ui`

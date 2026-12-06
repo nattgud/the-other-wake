@@ -2,11 +2,13 @@ import "./styles.css";
 import { loadAssets } from "./assets/assets.js";
 import { SoundSystem } from "./audio/audio.js";
 import { Renderer } from "./render/renderer.js";
-import { addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyFixture, nearbyLantern, stepVoyage } from "./game/sim.js";
+import { addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
+import { actionsFor, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
 import { formatClock, phaseName, REVEAL_AT } from "./game/world.js";
+import { drawDiagram } from "./render/diagram.js";
 
-const SAVE_KEY = "the-other-wake-voyage-v10";
+const SAVE_KEY = "the-other-wake-voyage-v11";
 const SETTINGS_KEY = "the-other-wake-settings";
 const PLAYER_ID = "local";
 
@@ -25,7 +27,7 @@ let voyage = createVoyage({ seed: 1924, length: settings.length });
 addWatchkeeper(voyage, PLAYER_ID);
 voyage.players[PLAYER_ID].x = 31;
 voyage.players[PLAYER_ID].y = 2.6;
-let mode = "title"; // title | playing | paused
+let mode = "title"; // title | playing | paused | ended
 let lastFrame = performance.now();
 let lastSave = 0;
 let lastRoom = null;
@@ -33,7 +35,11 @@ let lastStride = 0;
 let subtitleTimer = 0;
 let roomTimer = 0;
 
-const input = { moveX: 0, moveY: 0, run: false, interact: false, lantern: false };
+const input = { moveX: 0, moveY: 0, run: false, interact: false, act: false, choose: null, lantern: false };
+let hudTimer = 0;
+let choiceKey = "";
+let currentActions = [];
+let reportOpen = false;
 const keys = new Set();
 const stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 };
 
@@ -63,6 +69,21 @@ for (const kind of ["master", "music", "effects"]) {
   });
 }
 $("zoom-in").addEventListener("click", () => zoomBy(1.2));
+$("ship-panel").addEventListener("click", () => setReport(true));
+$("report-close").addEventListener("click", () => setReport(false));
+$("report-screen").addEventListener("click", (event) => {
+  if (event.target.id === "report-screen") setReport(false);
+});
+$("end-new").addEventListener("click", () => {
+  localStorage.removeItem(SAVE_KEY);
+  location.reload();
+});
+
+function setReport(open) {
+  reportOpen = open;
+  $("report-screen").hidden = !open;
+  if (open) updateReport();
+}
 $("zoom-out").addEventListener("click", () => zoomBy(1 / 1.2));
 
 async function startVoyage(resume) {
@@ -77,7 +98,8 @@ async function startVoyage(resume) {
     showSubtitle("Evening. The glass is falling and the swell is getting up from the west. Keep the watch until dawn.", 7);
   }
   voyage.events = [];
-  mode = "playing";
+  mode = voyage.outcome ? "ended" : "playing";
+  if (voyage.outcome) showEnd();
   $("title-screen").hidden = true;
   $("hud").hidden = false;
   lastRoom = null;
@@ -107,9 +129,23 @@ const KEY_MAP = {
 };
 addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
-  if (event.code === "Escape" || event.code === "KeyP") {
-    if (mode !== "title") setPaused(mode === "playing");
+  if (event.code === "Escape" && reportOpen) {
+    setReport(false);
     return;
+  }
+  if (event.code === "Escape" || event.code === "KeyP") {
+    if (mode === "playing" || mode === "paused") setPaused(mode === "playing");
+    return;
+  }
+  if ((event.code === "KeyM" || event.code === "Tab") && mode === "playing") {
+    event.preventDefault();
+    if (!event.repeat) setReport(!reportOpen);
+    return;
+  }
+  const digit = /^Digit([1-9])$/.exec(event.code);
+  if (digit && !event.repeat) {
+    const action = currentActions[Number(digit[1]) - 1];
+    if (action) input.choose = action.id;
   }
   if (KEY_MAP[event.code]) {
     keys.add(KEY_MAP[event.code]);
@@ -118,6 +154,7 @@ addEventListener("keydown", (event) => {
   if (event.repeat) return;
   if (event.code === "KeyE" || event.code === "Space" || event.code === "Enter") {
     input.interact = true;
+    input.act = true;
     event.preventDefault();
   }
   if (event.code === "KeyF") input.lantern = true;
@@ -126,9 +163,11 @@ addEventListener("keydown", (event) => {
 });
 addEventListener("keyup", (event) => {
   if (KEY_MAP[event.code]) keys.delete(KEY_MAP[event.code]);
+  if (event.code === "KeyE" || event.code === "Space" || event.code === "Enter") input.act = false;
 });
 addEventListener("blur", () => {
   keys.clear();
+  input.act = false;
   stick.id = null;
 });
 canvas.addEventListener("wheel", (event) => {
@@ -202,6 +241,24 @@ function pinchDistance() {
 $("action-button").addEventListener("pointerdown", (event) => {
   event.preventDefault();
   input.interact = true;
+  input.act = true;
+  $("action-button").setPointerCapture(event.pointerId);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  $("action-button").addEventListener(type, () => {
+    input.act = false;
+  });
+}
+$("choices").addEventListener("pointerdown", (event) => {
+  const button = event.target.closest(".choice");
+  if (!button) return;
+  event.preventDefault();
+  input.choose = button.dataset.id;
+  // Holding a chip works it too, like the main button
+  input.act = true;
+});
+$("choices").addEventListener("pointerup", () => {
+  input.act = false;
 });
 $("lantern-button").addEventListener("pointerdown", (event) => {
   event.preventDefault();
@@ -233,11 +290,15 @@ function updateHud(dt) {
   subtitleTimer -= dt;
   if (subtitleTimer <= 0) $("subtitle").classList.remove("visible");
 
-  const fixture = nearbyFixture(player);
-  const actionButton = $("action-button");
-  actionButton.disabled = !fixture;
-  actionButton.classList.toggle("ready", Boolean(fixture));
-  $("action-label").textContent = fixture ? fixture.label : "—";
+  updateActions(player);
+  hudTimer -= dt;
+  if (hudTimer <= 0) {
+    hudTimer = 0.25;
+    updateStatus();
+    if (reportOpen) updateReport();
+  }
+  drawDiagram($("ship-diagram"), voyage, PLAYER_ID);
+  if (reportOpen) drawDiagram($("report-diagram"), voyage, PLAYER_ID, { detailed: true });
 
   const lanternNear = !player.carrying && nearbyLantern(voyage, player) >= 0;
   $("lantern-label").textContent = player.carrying ? "Hang lantern" : lanternNear ? "Take lantern" : "No lantern";
@@ -245,6 +306,96 @@ function updateHud(dt) {
 
   const portrait = innerHeight > innerWidth;
   $("rotate-hint").classList.toggle("show", portrait && voyage.seconds < 20);
+}
+
+function updateActions(player) {
+  const actions = actionsFor(voyage, player);
+  currentActions = actions;
+  const current = pickAction(player, actions);
+  const button = $("action-button");
+  button.disabled = !current || !current.enabled;
+  button.classList.toggle("ready", Boolean(current?.enabled));
+  button.classList.toggle("working", player.working !== null && player.working === current?.id);
+  $("action-label").textContent = current ? current.label : "—";
+  const progress = current?.kind === "hold" && current.progress !== null && current.progress !== undefined ? current.progress : null;
+  button.style.setProperty("--progress", progress ?? 0);
+  button.style.setProperty("--progress-show", progress === null ? 0 : 1);
+  $("action-hint").textContent = current?.hint ?? "";
+  $("action-hint").hidden = actions.length > 1;
+  $("carrying").hidden = player.item !== "timber";
+
+  const key = actions.length > 1 ? actions.map((a) => `${a.id}:${a.enabled}:${a.label}`).join("|") : "";
+  const container = $("choices");
+  if (key !== choiceKey) {
+    choiceKey = key;
+    container.replaceChildren(...(actions.length > 1 ? actions.map((action, index) => {
+      const chip = document.createElement("button");
+      chip.className = "choice";
+      chip.dataset.id = action.id;
+      chip.disabled = !action.enabled;
+      chip.innerHTML = `<small></small><span class="label"></span><span class="key">${index + 1}</span>`;
+      chip.querySelector(".label").textContent = action.label;
+      return chip;
+    }) : []));
+  }
+  for (const chip of container.children) {
+    const action = actions.find((a) => a.id === chip.dataset.id);
+    chip.classList.toggle("selected", action === current);
+    const small = chip.querySelector("small");
+    if (small.textContent !== (action?.hint ?? "")) small.textContent = action?.hint ?? "";
+  }
+}
+
+function updateStatus() {
+  const s = voyage.systems;
+  const setStat = (id, text, level) => {
+    const element = $(id);
+    element.textContent = text;
+    element.className = `stat${level === 2 ? " bad" : level === 1 ? " warn" : ""}`;
+  };
+  setStat("st-freeboard", `Freeboard ${s.freeboard.toFixed(1)} m`, s.freeboard < 0.8 ? 2 : s.freeboard < 1.8 ? 1 : 0);
+  setStat("st-steam", `Steam ${Math.round(s.pressure)} psi`, s.pressure < 80 ? 2 : s.pressure < 130 ? 1 : 0);
+  setStat("st-speed", `${telegraphSetting(s).label.replace(" AHEAD", "")} ${s.speed.toFixed(0)} kn`, s.bowStress > 0.6 ? 2 : s.bowStress > 0.3 ? 1 : 0);
+  const off = Math.abs(s.heading);
+  setStat("st-heading", `Head ${Math.round(off)}° off`, off > 35 ? 2 : off > 12 ? 1 : 0);
+
+  const alerts = shipReport(voyage).filter((alert) => alert.severity > 0).slice(0, 4);
+  const list = $("alerts");
+  const html = alerts.map((alert) => `<li class="sev-${alert.severity}"><b>${escapeHtml(alert.title)}</b><span>${escapeHtml(alert.fix)}</span></li>`).join("");
+  if (list.dataset.html !== html) {
+    list.innerHTML = html;
+    list.dataset.html = html;
+  }
+}
+
+function updateReport() {
+  const alerts = shipReport(voyage);
+  $("report-alerts").innerHTML = alerts.length
+    ? alerts.map((alert) => `<li class="sev-${alert.severity}"><b>${escapeHtml(alert.title)}</b>${alert.detail ? `<span>${escapeHtml(alert.detail)}</span>` : ""}<em>${escapeHtml(alert.fix)}</em></li>`).join("")
+    : "<li>All is well. Keep her head to the sea, keep steam up, keep the water out.</li>";
+  $("report-log").innerHTML = voyage.log.slice(-10).reverse()
+    .map((entry) => `<li><time>${formatClock(entry.clock)}</time>${escapeHtml(entry.text)}</li>`).join("");
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+
+const END_TITLES = { sunk: "She Foundered", burnt: "Lost to Fire", survived: "Dawn" };
+let endShown = false;
+function showEnd() {
+  if (endShown) return;
+  endShown = true;
+  const outcome = voyage.outcome;
+  $("end-time").textContent = `${formatClock(outcome.clock)} · S.S. Merrow`;
+  $("end-title").textContent = END_TITLES[outcome.type] ?? "The End";
+  $("end-reason").textContent = outcome.reason;
+  $("end-log").innerHTML = voyage.log.filter((entry) => entry.severity >= 2).slice(-6)
+    .map((entry) => `<li><time>${formatClock(entry.clock)}</time>${escapeHtml(entry.text)}</li>`).join("");
+  $("end-screen").hidden = false;
+  $("hud").hidden = true;
+  setReport(false);
+  localStorage.removeItem(SAVE_KEY);
 }
 
 function readInput() {
@@ -263,11 +414,16 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  if (mode === "playing") {
+  if (mode === "playing" || mode === "ended") {
     readInput();
     stepVoyage(voyage, dt, { [PLAYER_ID]: input }, { timeWarp: keys.has("warp") ? 25 : 1 });
     handleEvents();
     updateHud(dt);
+    if (voyage.outcome) {
+      mode = "ended";
+      const delay = voyage.outcome.type === "sunk" ? 9 : 3;
+      if ((voyage.outcome.age ?? 0) > delay) showEnd();
+    }
     if (now - lastSave > 15000) {
       saveVoyage();
       lastSave = now;
@@ -292,6 +448,14 @@ function handleEvents() {
       if (event.name === "whistle") renderer.whistleUntil = voyage.seconds + 3;
     }
     if (event.type === "lightning") sound.play("thunder", { delay: event.distance * 5, distance: event.distance, volume: 1 });
+    if (event.type === "incident") {
+      if (event.severity >= 1) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
+      if (event.severity >= 3) sound.play("alarm");
+    }
+    if (event.type === "sea") {
+      renderer.shake = Math.max(renderer.shake, 0.15 + event.severity * 0.05 + event.beam * 0.3);
+      sound.play("wave-hit", { volume: Math.min(1.4, 0.4 + event.severity * 0.15) });
+    }
   }
 }
 
@@ -322,7 +486,7 @@ function updateSound(conditions, dt) {
 }
 
 function saveVoyage() {
-  if (mode === "title") return;
+  if (mode === "title" || voyage.outcome) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ ...voyage, events: [] }));
   } catch (error) {

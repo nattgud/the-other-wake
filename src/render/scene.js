@@ -4,6 +4,7 @@
 import { CONNECTORS, DOORS, FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, BRIDGE_ROOF, LAMPS } from "../game/ship.js";
 import { seaHeight, SHIP_SPEED, hash } from "../game/world.js";
 import { customImage } from "../assets/assets.js";
+import { COMPARTMENTS, STATIONS, waterLevel } from "../game/systems.js";
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 
@@ -119,20 +120,32 @@ export function drawWorld(layers, view, state, conditions, fx) {
   drawRigging(ctx, conditions, time);
   drawFunnel(ctx, conditions, time, fx);
   drawHullBody(ctx, textures);
-  drawRudderAndScrew(ctx, time);
+  drawRudderAndScrew(ctx, fx.crank);
   for (const room of ROOMS) {
     if (room.x1 < visible.x0 - 2 || room.x0 > visible.x1 + 2) continue;
     if (!room.open) drawRoomInterior(ctx, room, textures, conditions, time, state);
   }
-  drawMachinery(ctx, textures, time, visible);
+  drawBreaches(ctx, state, time, visible);
+  drawMachinery(ctx, textures, time, visible, fx.crank, state);
   drawStructure(ctx, textures, visible);
   drawDeckFittings(ctx, textures, conditions, time, visible);
+  drawHatchDamage(ctx, state, conditions, time);
   for (const connector of CONNECTORS) drawConnector(ctx, connector);
   drawLamps(ctx, state, conditions, time, visible);
   for (const lantern of state.lanterns) {
-    drawLantern(ctx, lantern.x + 0.18, lantern.y + 1.55, time, true, 0);
+    if (lantern.fallen) {
+      ctx.save();
+      ctx.translate(lantern.x + 0.1, lantern.y + 0.12);
+      ctx.rotate(Math.PI / 2);
+      drawLantern(ctx, 0, 0.15, time, false, 0);
+      ctx.restore();
+    } else {
+      drawLantern(ctx, lantern.x + 0.18, lantern.y + 1.55, time, true, 0);
+    }
   }
+  drawFires(ctx, state, time, visible, false);
   for (const player of fx.players) drawWatchkeeper(ctx, player, time);
+  drawWater(ctx, state, time, visible);
 
   drawSea(ctx, view, state, conditions, fx);
   drawRain(ctx, view, conditions, time);
@@ -508,14 +521,14 @@ function drawHullShell(ctx) {
   ctx.restore();
 }
 
-function drawRudderAndScrew(ctx, time) {
+function drawRudderAndScrew(ctx, crank) {
   // Rudder
   poly(ctx, [[2.6, -1.0], [2.6, -5.9], [1.0, -5.6], [0.9, -1.6]], "#5f2219", "#2a0d08", 0.05);
   line(ctx, 2.7, -0.9, 2.7, FLOORS.main, IRON, 0.14);
   // Propeller: four blades seen edge-on as they turn
   const hubX = 3.7;
   const hubY = -4.3;
-  const angle = time * (72 / 60) * TAU;
+  const angle = crank;
   line(ctx, hubX, hubY, 8, hubY, "#3a3b3d", 0.24);
   for (let blade = 0; blade < 4; blade += 1) {
     const a = angle + (blade * TAU) / 4;
@@ -781,7 +794,11 @@ const ROOM_PROPS = {
       poly(ctx, [[92.9 + o * 0.5, y + 2.1], [93.1 + o * 0.5 + swing, y + 1.1], [92.7 + o * 0.5 + swing, y + 1.1]], "#9a8a3a");
     }
   },
-  steering(ctx, room, textures, time) {
+  steering(ctx, room, textures, time, conditions, state) {
+    drawTimberStack(ctx, STATIONS.carpenter.x - 0.6, room.y, state?.systems.timber.carpenter ?? 4);
+    rect(ctx, 10.0, room.y + 0.85, 11.9, room.y + 0.95, DARKWOOD);
+    rect(ctx, 10.1, room.y, 10.2, room.y + 0.85, DARKWOOD);
+    rect(ctx, 11.7, room.y, 11.8, room.y + 0.85, DARKWOOD);
     const y = room.y;
     // Steering engine: twin cylinders driving the quadrant via chains
     rect(ctx, 5.2, y, 7.8, y + 0.4, "#2a2c2e");
@@ -813,7 +830,7 @@ const ROOM_PROPS = {
     ctx.fillStyle = textures.coal.pattern;
     ctx.fill();
   },
-  store(ctx, room) {
+  store(ctx, room, textures, time, conditions, state) {
     const y = room.y;
     for (let c = 0; c < 4; c += 1) {
       const cx = 85 + c * 1.1;
@@ -829,7 +846,7 @@ const ROOM_PROPS = {
         ctx.stroke();
       }
     }
-    for (let p = 0; p < 6; p += 1) rect(ctx, 89.5 + p * 0.4, y, 89.8 + p * 0.4, y + 0.35, ["#6a3020", "#2a4a3a", "#8a8a7a"][p % 3]);
+    drawTimberStack(ctx, STATIONS.bosun.x - 0.9, y, state?.systems.timber.bosun ?? 6);
     rect(ctx, 85, y + 2.0, 92, y + 2.05, "#5a4028");
     for (let b = 0; b < 6; b += 1) circle(ctx, 85.5 + b * 1.1, y + 1.75, 0.16, "#6a5434", "#3a2a18", 0.03);
   },
@@ -851,16 +868,19 @@ const ROOM_PROPS = {
     // Walkway plates
     rect(ctx, room.x0, room.y, room.x1, room.y + 0.08, "#3a3d40");
   },
-  stokehold(ctx, room, textures) {
+  stokehold(ctx, room, textures, time, conditions, state) {
     const y = room.y;
-    // Coal spilled on the plates by the bunker door
-    ctx.beginPath();
-    ctx.moveTo(51, y);
-    ctx.quadraticCurveTo(52.8, y + 0.9, 54, y + 0.8);
-    ctx.lineTo(54, y);
-    ctx.closePath();
-    ctx.fillStyle = textures.coal.pattern;
-    ctx.fill();
+    // Coal on the plates by the bunker door: as big as the pile really is
+    const pile = Math.min(1, (state?.systems.coalPile ?? 30) / 40);
+    if (pile > 0.01) {
+      ctx.beginPath();
+      ctx.moveTo(54 - 0.6 - pile * 2.6, y);
+      ctx.quadraticCurveTo(53.2, y + 0.2 + pile * 1.1, 54, y + 0.1 + pile * 0.9);
+      ctx.lineTo(54, y);
+      ctx.closePath();
+      ctx.fillStyle = textures.coal.pattern;
+      ctx.fill();
+    }
     // Shovel and slice bar
     line(ctx, 44.6, y, 45.0, y + 1.5, "#6a5434", 0.05);
     poly(ctx, [[44.5, y], [44.8, y], [44.75, y + 0.3], [44.5, y + 0.3]], "#4a4a4c");
@@ -914,15 +934,14 @@ function drawCargo(ctx, room, textures) {
 }
 
 // ───────────────────────────── machinery ─────────────────────────────
-function drawMachinery(ctx, textures, time, visible) {
-  if (visible.x1 > 33 && visible.x0 < 45) drawEngine(ctx, time);
-  if (visible.x1 > 43 && visible.x0 < 55) drawBoiler(ctx, time);
-  if (visible.x1 > 5 && visible.x0 < 35) drawShaft(ctx, time);
+function drawMachinery(ctx, textures, time, visible, crank, state) {
+  if (visible.x1 > 33 && visible.x0 < 45) drawEngine(ctx, time, crank, state.systems.pressure);
+  if (visible.x1 > 43 && visible.x0 < 55) drawBoiler(ctx, time, state.systems);
+  if (visible.x1 > 5 && visible.x0 < 35) drawShaft(ctx, crank, state.systems.bearing);
 }
 
-function drawEngine(ctx, time) {
+function drawEngine(ctx, time, crank, pressure) {
   const floor = FLOORS.tank;
-  const crank = time * (72 / 60) * TAU;
   // Bedplate and condenser
   rect(ctx, 35.4, floor, 43.4, floor + 0.55, "#2a2e2c");
   roundRect(ctx, 43.0, floor + 0.55, 43.8, floor + 2.6, 0.25, "#3c4a42");
@@ -960,32 +979,38 @@ function drawEngine(ctx, time) {
   rect(ctx, 34.3, FLOORS.tween + 0.9, 35.0, FLOORS.tween + 2.0, "#2a2a28");
   for (let g = 0; g < 3; g += 1) {
     circle(ctx, 34.65, FLOORS.tween + 1.15 + g * 0.32, 0.12, "#e6e0cc", BRASS, 0.03);
-    const needle = 0.6 + Math.sin(time * 0.7 + g) * 0.05;
+    const needle = 2.6 - (pressure / 220) * 2.2 + Math.sin(time * 0.7 + g) * 0.03;
     line(ctx, 34.65, FLOORS.tween + 1.15 + g * 0.32, 34.65 + Math.cos(needle) * 0.09, FLOORS.tween + 1.15 + g * 0.32 + Math.sin(needle) * 0.09, "#111", 0.015);
   }
 }
 
-function drawBoiler(ctx, time) {
+function drawBoiler(ctx, time, systems) {
   const floor = FLOORS.tank;
   // Scotch boiler shell: the stokehold sees its front with three furnaces
   roundRect(ctx, 45.1, floor + 0.4, 52.9, FLOORS.tween + 1.3, 1.2, "#3a3632", "#24211e", 0.08);
   for (let s = 45.6; s < 52.6; s += 0.9) rect(ctx, s, floor + 0.6, s + 0.05, FLOORS.tween + 1.0, "rgba(0,0,0,0.2)");
   rect(ctx, 45.1, floor + 0.4, 52.9, floor + 0.6, "#24211e");
-  for (const fx of [46.6, 49.0, 51.4]) {
+  [46.6, 49.0, 51.4].forEach((fx, index) => {
     circle(ctx, fx, floor + 1.4, 0.55, "#24211e");
     circle(ctx, fx, floor + 1.4, 0.42, "#2e2a26", "#5a5048", 0.04);
     // Firelight leaking around the furnace door (emissive in the mask)
-    const flicker = 0.75 + Math.sin(time * 13 + fx) * 0.12 + Math.sin(time * 7.3 + fx * 2) * 0.1;
+    const fuel = systems.furnaces[index];
+    const flicker = (0.75 + Math.sin(time * 13 + fx) * 0.12 + Math.sin(time * 7.3 + fx * 2) * 0.1) * Math.min(1, fuel * 1.6);
     ctx.beginPath();
     ctx.arc(fx, floor + 1.4, 0.44, Math.PI * 1.1, Math.PI * 1.9);
     ctx.strokeStyle = `rgba(255,${120 + flicker * 50},40,${flicker})`;
     ctx.lineWidth = 0.05;
     ctx.stroke();
     rect(ctx, fx - 0.25, floor + 0.85, fx + 0.25, floor + 0.92, `rgba(255,140,50,${flicker * 0.9})`);
-  }
+    // Fuel gauge chalked on the boiler front: how full this furnace is
+    rect(ctx, fx - 0.3, floor + 2.15, fx + 0.3, floor + 2.27, "rgba(0,0,0,0.5)");
+    rect(ctx, fx - 0.3, floor + 2.15, fx - 0.3 + 0.6 * fuel, floor + 2.27, fuel < 0.3 ? "#c8502a" : "#c9a24f");
+  });
   // Gauge glass and pressure gauge
   rect(ctx, 52.3, FLOORS.tween - 1.0, 52.42, FLOORS.tween + 0.2, "#9ab0b8");
   circle(ctx, 45.8, FLOORS.tween + 0.4, 0.2, "#e6e0cc", BRASS, 0.04);
+  const needle = Math.PI * 1.25 - (systems.pressure / 220) * Math.PI * 1.5;
+  line(ctx, 45.8, FLOORS.tween + 0.4, 45.8 + Math.cos(needle) * 0.15, FLOORS.tween + 0.4 + Math.sin(needle) * 0.15, "#7a1c18", 0.025);
   // Main steam pipe to the engine
   line(ctx, 46.0, FLOORS.tween + 1.3, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
   line(ctx, 44.6, FLOORS.tween + 2.45, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
@@ -993,17 +1018,22 @@ function drawBoiler(ctx, time) {
   rect(ctx, 45.6, FLOORS.tween + 1.3, 48.2, FLOORS.main, "#2e3230");
 }
 
-function drawShaft(ctx, time) {
+function drawShaft(ctx, crank, bearing) {
   const y = FLOORS.tank + 0.75;
   rect(ctx, 6, y - 0.17, 34.2, y + 0.17, "#6a6e70");
   rect(ctx, 6, y + 0.08, 34.2, y + 0.13, "rgba(255,255,255,0.18)");
   // Turning marks so you can see it spin
-  const offset = (time * 2.3) % 1.2;
+  const offset = ((crank * 0.3) % 1.2 + 1.2) % 1.2;
   for (let x = 6 + offset; x < 34; x += 1.2) rect(ctx, x, y - 0.17, x + 0.07, y + 0.17, "rgba(0,0,0,0.3)");
   for (let bx = 9; bx < 34; bx += 4.5) {
     rect(ctx, bx - 0.3, FLOORS.tank, bx + 0.3, y - 0.17, "#3a3d40");
     rect(ctx, bx - 0.38, y - 0.25, bx + 0.38, y + 0.25, "#4a4e52");
     rect(ctx, bx - 0.38, y + 0.2, bx + 0.38, y + 0.27, "#2a2c2e");
+  }
+  if (bearing.state !== "ok") {
+    // The bearing at x≈18 glowing and smoking
+    const glow = bearing.state === "seized" ? 0.9 : 0.5 + Math.min(0.4, (150 - bearing.timer) / 300);
+    rect(ctx, 17.62, y - 0.25, 18.38, y + 0.25, `rgba(255,${90 + (1 - glow) * 80},40,${glow})`);
   }
 }
 
@@ -1335,7 +1365,8 @@ function drawRain(ctx, view, conditions, time) {
   ctx.rect(0, 0, view.width, view.height);
   ctx.setTransform(view.shipMatrix);
   for (const room of ROOMS) {
-    if (room.open && !room.sheltered) continue;
+    // Spaces below the main deck are already inside the hull path; listing them twice would cancel the clip
+    if ((room.open && !room.sheltered) || room.y < FLOORS.main - 0.1) continue;
     ctx.rect(room.x0, room.y - 0.25, room.x1 - room.x0, room.ceil - room.y + 0.45);
   }
   hullBelowMainPath(ctx);
@@ -1383,8 +1414,9 @@ function drawMask(mask, view, state, conditions, fx) {
 
   // Emissive: lamp bulbs, firelight, valves, nav lights, porthole glass
   ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = "rgb(0,255,0)";
   const time = state.seconds;
+  drawDamageMask(ctx, state, time, view.shipBounds);
+  ctx.fillStyle = "rgb(0,255,0)";
   for (const lamp of LAMPS) {
     if (!fx.lampOn(lamp)) continue;
     if (lamp.deck) ctx.fillRect(lamp.x + 0.36, lamp.y + 0.02, 0.18, 0.26);
@@ -1422,10 +1454,249 @@ function drawMask(mask, view, state, conditions, fx) {
   }
   // Lanterns' globes
   ctx.fillStyle = "rgb(0,255,0)";
-  for (const lantern of state.lanterns) ctx.fillRect(lantern.x + 0.08, lantern.y + 1.32, 0.2, 0.2);
+  for (const lantern of state.lanterns) if (!lantern.fallen) ctx.fillRect(lantern.x + 0.08, lantern.y + 1.32, 0.2, 0.2);
   for (const player of fx.players) {
     if (!player.carrying || player.lanternWorld === undefined) continue;
     ctx.fillRect(player.lanternWorld.x - 0.09, player.lanternWorld.y - 0.1, 0.18, 0.2);
   }
   ctx.globalCompositeOperation = "source-over";
+}
+
+// ───────────────────────────── damage ─────────────────────────────
+function drawTimberStack(ctx, x, y, count) {
+  // Baulks of shoring timber, one per repair left
+  for (let i = 0; i < count; i += 1) {
+    const row = Math.floor(i / 3);
+    const col = i % 3;
+    rect(ctx, x - 0.9 + col * 0.04, y + row * 0.16, x + 0.9 - col * 0.04, y + row * 0.16 + 0.14, i % 2 ? "#8a6a3a" : "#9a7a46");
+    rect(ctx, x - 0.9, y + row * 0.16 + 0.12, x + 0.9, y + row * 0.16 + 0.14, "rgba(0,0,0,0.3)");
+  }
+}
+
+function drawBreaches(ctx, state, time, visible) {
+  for (const breach of state.systems.breaches) {
+    if (breach.x < visible.x0 - 3 || breach.x > visible.x1 + 3) continue;
+    const big = breach.kind === "plating";
+    const hx = breach.x;
+    const hy = breach.y + (big ? 0.55 : 0.4);
+    // Torn plating on the far side of the hull
+    ctx.beginPath();
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * TAU;
+      const r = (big ? 0.42 : 0.18) * (0.7 + hash(breach.id, i) * 0.6);
+      ctx.lineTo(hx + Math.cos(a) * r * 1.3, hy + Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#050809";
+    ctx.fill();
+    ctx.strokeStyle = "#6a3a24";
+    ctx.lineWidth = 0.05;
+    ctx.stroke();
+    // Jets of sea water, thinner as the shoring goes in
+    const flow = (1 - breach.patch * 0.85) * (big ? 1 : 0.45);
+    ctx.lineCap = "round";
+    for (let j = 0; j < (big ? 7 : 4); j += 1) {
+      const dir = j % 2 ? 1 : -1;
+      const reach = (0.6 + hash(breach.id + 9, j) * 1.4) * flow;
+      const lift = (0.2 + hash(breach.id + 5, j) * 0.5) * flow;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.quadraticCurveTo(hx + dir * reach * 0.5, hy + lift, hx + dir * reach, breach.y);
+      ctx.strokeStyle = `rgba(190, 220, 230, ${0.35 + 0.25 * flow})`;
+      ctx.lineWidth = 0.04 + 0.05 * flow;
+      ctx.setLineDash([0.18, 0.12]);
+      ctx.lineDashOffset = -time * 3 - j;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // Spray at the floor
+    for (let k = 0; k < 8 * flow; k += 1) {
+      const sx = hx + (hash(breach.id, k + Math.floor(time * 8)) - 0.5) * 2.4 * flow;
+      circle(ctx, sx, breach.y + 0.05 + hash(breach.id + 2, k + Math.floor(time * 8)) * 0.3, 0.03, "rgba(220,235,240,0.5)");
+    }
+    // Shoring: planks over the hole, then a strut down to the deck
+    if (breach.patch > 0) {
+      const p = breach.patch;
+      if (p > 0.15) rect(ctx, hx - 0.55, hy - 0.08, hx + 0.55, hy + 0.08, "#8a6a3a");
+      if (p > 0.4) rect(ctx, hx - 0.08, hy - 0.5, hx + 0.08, hy + 0.5, "#9a7a46");
+      if (p > 0.7) line(ctx, hx, hy, hx + 0.9, breach.y, "#7a5a30", 0.12);
+    }
+  }
+}
+
+function drawHatchDamage(ctx, state, conditions, time) {
+  const wind = conditions.weather.wind;
+  for (const hatch of HATCHES) {
+    const integrity = state.systems.hatches[hatch.id];
+    if (integrity > 0.8) continue;
+    const y = FLOORS.main + 0.9;
+    const torn = (1 - integrity) * (hatch.x1 - hatch.x0) * 0.8;
+    if (integrity < 0.7) {
+      // Open gap where the tarpaulin has gone
+      rect(ctx, hatch.x1 - 0.2 - torn, y - 0.32, hatch.x1 - 0.2, y + 0.01, "#08090a");
+    }
+    // The loose end flogging in the wind
+    const flap = Math.sin(time * (6 + wind * 0.3)) * 0.4 + Math.sin(time * 13.1) * 0.15;
+    const ex = hatch.x1 - 0.2 - torn;
+    ctx.beginPath();
+    ctx.moveTo(ex, y);
+    ctx.quadraticCurveTo(ex - 0.5, y + 0.6 + flap, ex - 1.0 - torn * 0.2, y + 0.3 + flap * 1.6);
+    ctx.lineTo(ex - 0.8 - torn * 0.2, y + 0.1 + flap * 1.2);
+    ctx.quadraticCurveTo(ex - 0.3, y + 0.25 + flap * 0.5, ex + 0.2, y);
+    ctx.closePath();
+    ctx.fillStyle = "#3a3a2a";
+    ctx.fill();
+    // Loose battens
+    for (let b = 0; b < 3 * (1 - integrity); b += 1) {
+      const bx = hatch.x0 + 0.5 + b * 1.4;
+      ctx.save();
+      ctx.translate(bx, FLOORS.main + 0.05);
+      ctx.rotate(0.2 + b * 0.4);
+      rect(ctx, -0.35, 0, 0.35, 0.07, "#5a4a32");
+      ctx.restore();
+    }
+  }
+}
+
+function drawFires(ctx, state, time, visible, mask) {
+  for (const [roomId, intensity] of Object.entries(state.systems.fires)) {
+    const room = ROOMS.find((r) => r.id === roomId);
+    if (!room || room.x1 < visible.x0 - 2 || room.x0 > visible.x1 + 2) continue;
+    const height = room.ceil - room.y;
+    if (!mask) {
+      // Smoke banking down from the deckhead
+      const depth = height * (0.25 + intensity * 0.5);
+      const smoke = ctx.createLinearGradient(0, room.ceil, 0, room.ceil - depth);
+      smoke.addColorStop(0, `rgba(12,10,9,${0.55 + intensity * 0.4})`);
+      smoke.addColorStop(1, "rgba(12,10,9,0)");
+      ctx.fillStyle = smoke;
+      ctx.fillRect(room.x0, room.ceil - depth, room.x1 - room.x0, depth);
+    }
+    // The fire starts at one seat and spreads out from it as it grows
+    const width = room.x1 - room.x0;
+    const seat = room.x0 + width * (0.25 + hash(room.x0 * 7, 3) * 0.5);
+    const spread = width * Math.min(1, 0.12 + intensity * 0.9);
+    const count = Math.max(3, Math.round(spread * 3.2));
+    const seed = Math.round(room.x0 * 13);
+    for (let i = 0; i < count; i += 1) {
+      const offset = (hash(seed, i) - 0.5) * spread;
+      const fx = Math.max(room.x0 + 0.2, Math.min(room.x1 - 0.2, seat + offset)) + Math.sin(time * 2.3 + i * 1.9) * 0.06;
+      const nearSeat = 1 - Math.abs(offset) / (spread * 0.5 + 0.01);
+      const lick = 0.55 + 0.45 * Math.sin(time * (7 + hash(seed, i + 40) * 6) + i * 2.3) * Math.sin(time * 3.1 + i);
+      const h = Math.min(height - 0.15, (0.35 + intensity * 1.9 * (0.4 + nearSeat * 0.6)) * (0.45 + hash(seed, i + 80) * 0.7) * (0.75 + lick * 0.4));
+      const w = 0.14 + hash(seed, i + 120) * 0.22 + intensity * 0.12;
+      const lean = Math.sin(time * 4.2 + i) * 0.14 * h;
+      const shape = () => {
+        ctx.beginPath();
+        ctx.moveTo(fx - w, room.y);
+        ctx.bezierCurveTo(fx - w * 1.1, room.y + h * 0.35, fx - w * 0.2 + lean * 0.5, room.y + h * 0.6, fx + lean, room.y + h);
+        ctx.bezierCurveTo(fx + w * 0.3 + lean * 0.5, room.y + h * 0.55, fx + w * 1.1, room.y + h * 0.3, fx + w, room.y);
+        ctx.closePath();
+      };
+      shape();
+      if (mask) {
+        ctx.fill();
+        continue;
+      }
+      const gradient = ctx.createLinearGradient(0, room.y, 0, room.y + h);
+      gradient.addColorStop(0, "rgba(255,245,200,0.95)");
+      gradient.addColorStop(0.35, "rgba(255,170,60,0.85)");
+      gradient.addColorStop(0.8, "rgba(220,70,20,0.45)");
+      gradient.addColorStop(1, "rgba(160,30,10,0)");
+      ctx.fillStyle = gradient;
+      ctx.fill();
+    }
+    if (!mask) {
+      // Glowing bed of burning stuff, and sparks lifting off it
+      const bed = ctx.createLinearGradient(0, room.y, 0, room.y + 0.25);
+      bed.addColorStop(0, "rgba(255,150,50,0.8)");
+      bed.addColorStop(1, "rgba(255,90,20,0)");
+      ctx.fillStyle = bed;
+      ctx.fillRect(seat - spread / 2, room.y, spread, 0.25);
+      for (let k = 0; k < 10 * intensity; k += 1) {
+        const life = (time * 0.7 + hash(seed, k + 200)) % 1;
+        const sx = seat + (hash(seed, k + 300) - 0.5) * spread + Math.sin(time * 3 + k) * 0.2;
+        circle(ctx, sx, room.y + life * height * 0.9, 0.025, `rgba(255,190,90,${1 - life})`);
+      }
+    }
+  }
+}
+
+// Water standing in the flooded compartments: level in the world, so it slops as she pitches.
+function waterSurface(state, c, time) {
+  const level = Math.min(c.top, waterLevel(state.systems, c));
+  if (level <= c.bottom + 0.01) return null;
+  const tilt = -Math.tan(state.ship.pitch);
+  const mid = (c.x0 + c.x1) / 2;
+  const points = [];
+  for (let x = c.x0; x <= c.x1 + 0.01; x += 0.5) {
+    const y = level + (x - mid) * tilt + Math.sin(x * 1.7 + time * 2.1) * 0.04 + Math.sin(x * 0.6 - time * 1.3) * 0.05 + state.ship.pitchVel * (x - mid) * 0.4;
+    points.push([x, Math.max(c.bottom, Math.min(c.top, y))]);
+  }
+  return points;
+}
+
+function waterPath(ctx, c, points) {
+  ctx.beginPath();
+  ctx.moveTo(c.x0, c.bottom);
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.lineTo(c.x1, c.bottom);
+  ctx.closePath();
+}
+
+function drawWater(ctx, state, time, visible) {
+  ctx.save();
+  ctx.beginPath();
+  hullBelowMainPath(ctx);
+  ctx.clip();
+  for (const c of COMPARTMENTS) {
+    if (c.x1 < visible.x0 - 2 || c.x0 > visible.x1 + 2) continue;
+    const points = waterSurface(state, c, time);
+    if (!points) continue;
+    waterPath(ctx, c, points);
+    ctx.fillStyle = "rgba(18, 44, 52, 0.6)";
+    ctx.fill();
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.strokeStyle = "rgba(170, 205, 210, 0.55)";
+    ctx.lineWidth = 0.05;
+    ctx.stroke();
+    // A leak under water boils up at the surface above it
+    for (const breach of state.systems.breaches) {
+      if (breach.comp !== c.id) continue;
+      const surface = points[Math.max(0, Math.min(points.length - 1, Math.round((breach.x - c.x0) / 0.5)))][1];
+      if (surface < breach.y + 0.6) continue;
+      const strength = (1 - breach.patch * 0.85) * (breach.kind === "plating" ? 1 : 0.5);
+      for (let k = 0; k < 14 * strength; k += 1) {
+        const life = (time * 1.3 + hash(breach.id, k)) % 1;
+        const bx = breach.x + (hash(breach.id + 1, k) - 0.5) * 1.6 * strength;
+        const by = breach.y + 0.5 + life * (surface - breach.y - 0.5);
+        circle(ctx, bx + Math.sin(time * 4 + k) * 0.05, by, 0.03 + life * 0.04, `rgba(200,225,230,${0.25 + life * 0.3})`);
+      }
+      ctx.beginPath();
+      ctx.ellipse(breach.x, surface + 0.03, 0.5 + strength * 0.6, 0.06 + Math.sin(time * 6) * 0.02, 0, 0, TAU);
+      ctx.fillStyle = `rgba(210,230,235,${0.35 * strength + 0.1})`;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawDamageMask(ctx, state, time, visible) {
+  // Underwater tint for the flooded spaces
+  ctx.save();
+  ctx.beginPath();
+  hullBelowMainPath(ctx);
+  ctx.clip();
+  ctx.fillStyle = "rgb(0,0,255)";
+  for (const c of COMPARTMENTS) {
+    const points = waterSurface(state, c, time);
+    if (!points) continue;
+    waterPath(ctx, c, points);
+    ctx.fill();
+  }
+  ctx.restore();
+  // Firelight is its own light
+  ctx.fillStyle = "rgb(0,255,0)";
+  drawFires(ctx, state, time, visible, true);
 }

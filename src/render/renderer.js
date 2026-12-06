@@ -1,8 +1,10 @@
 import { LAMPS, ROOMS, DOORS, getRoom, roomContaining, CONNECTORS } from "../game/ship.js";
 import { hash, lightningStrikesBetween, seaHeight } from "../game/world.js";
+import { STATIONS } from "../game/systems.js";
 import { drawWorld } from "./scene.js";
 import { LightingCompositor, MAX_LIGHTS } from "./lighting.js";
 
+const FLOORS_TANK = -5.2;
 const LANTERN_COLOUR = [1.0, 0.72, 0.4];
 const WARM_BULB = [1.0, 0.84, 0.6];
 const COOL_BULB = [0.82, 0.88, 0.84];
@@ -32,6 +34,8 @@ export class Renderer {
     this.bolt = null;
     this.whistleUntil = 0;
     this.lastSeconds = 0;
+    this.crank = 0;
+    this.shake = 0;
     this.tint = layer(2048, 420);
     this.size = { width: 0, height: 0 };
   }
@@ -71,6 +75,14 @@ export class Renderer {
     // Camera follows the watchkeeper, leading a little in the direction they face.
     const me = state.players[viewerId] ?? Object.values(state.players)[0];
     const target = me ? shipToWorld.transformPoint(new DOMPoint(me.x + (me.facing || 1) * 1.4, me.y + 1.15)) : new DOMPoint(48, 4);
+    // A heavy sea shudders through the whole ship
+    this.shake = Math.max(0, this.shake - realDt * 0.6);
+    if (this.shake > 0) {
+      target.x += (Math.random() - 0.5) * this.shake * 0.5;
+      target.y += (Math.random() - 0.5) * this.shake * 0.5;
+    }
+    // The engine turns at the ship's speed: 72 rpm at seven knots
+    this.crank += realDt * (state.systems.speed / 7) * (72 / 60) * Math.PI * 2;
     if (!this.focus || Math.hypot(this.focus.x - target.x, this.focus.y - target.y) > 30) this.focus = { x: target.x, y: target.y };
     const follow = 1 - Math.exp(-realDt * 4.5);
     this.focus.x += (target.x - this.focus.x) * follow;
@@ -112,6 +124,7 @@ export class Renderer {
       whistleUntil: this.whistleUntil,
       cloudTint: this.tint,
       lampOn: (lamp) => this.lampOn(lamp, state, conditions),
+      crank: this.crank,
     };
     drawWorld(this.layers, view, state, conditions, fx);
 
@@ -222,10 +235,13 @@ export class Renderer {
   }
 
   lampOn(lamp, state, conditions) {
-    // Electric lights stutter in heavy weather (the dynamo labours as she pitches).
+    const systems = state.systems;
+    if (!systems.power) return false;
+    // Electric lights stutter in heavy weather and brown out as steam falls.
     const storm = conditions.weather.rain * 0.6 + conditions.weather.waves * 0.06;
+    const brownout = Math.max(0, (100 - systems.pressure) / 30);
     const index = LAMPS.indexOf(lamp);
-    return hash(index * 31 + 7, Math.floor(state.seconds * 9)) > storm * 0.012;
+    return hash(index * 31 + 7, Math.floor(state.seconds * 9)) > storm * 0.012 + brownout * 0.35;
   }
 
   collectLights(state, conditions, shipMatrix, ppm, players, view) {
@@ -246,6 +262,7 @@ export class Renderer {
       push(x, y, 7.5, 1.7 * flicker(player.x), LANTERN_COLOUR, clipAt(x, y), 0.65, 1);
     }
     state.lanterns.forEach((lantern, index) => {
+      if (lantern.fallen) return;
       const x = lantern.x + 0.18;
       const y = lantern.y + 1.37;
       push(x, y, 7.5, 1.6 * flicker(index + 3), LANTERN_COLOUR, clipAt(x, lantern.y + 0.5), 0.6, 0.5);
@@ -258,8 +275,16 @@ export class Renderer {
       if (lamp.deck) push(lamp.x + 0.45, lamp.y + 0.15, 12, 1.3, WARM_BULB, [room.x0 - 3, room.y - 0.25, room.x1 + 3, room.y + 30], 0.5, 0.3);
       else push(x, y, 4.6 * lamp.strength + 0.6, 0.95 * lamp.strength, lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.25);
     }
-    const furnace = 0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 15.3) * 0.06;
-    push(49, -3.9, 5.5, 0.85 * furnace, [1.0, 0.5, 0.2], [44, -5.4, 54, 2.6], 0.3);
+    const fuel = state.systems.furnaces.reduce((sum, f) => sum + Math.min(1, f * 1.6), 0) / 3;
+    const furnace = (0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 15.3) * 0.06) * fuel;
+    if (fuel > 0.02) push(49, -3.9, 5.5, 0.85 * furnace, [1.0, 0.5, 0.2], [44, -5.4, 54, 2.6], 0.3);
+    for (const [roomId, intensity] of Object.entries(state.systems.fires)) {
+      const room = getRoom(roomId);
+      if (!room) continue;
+      const blaze = intensity * (0.85 + Math.sin(t * 11 + room.x0) * 0.1 + (hash(room.x0, Math.floor(t * 12)) - 0.5) * 0.15);
+      push((room.x0 + room.x1) / 2, room.y + 0.8, 4 + intensity * 6, 1.1 + blaze * 1.4, [1.0, 0.48, 0.16], roomClip(room), 0.8, 0.6);
+    }
+    if (state.systems.bearing.state !== "ok") push(STATIONS.bearing.x, FLOORS_TANK + 0.75, 1.6, 0.6, [1.0, 0.4, 0.15], [6, -5.4, 34, -3], 0.3);
     push(41.2, 2.95, 1.8, 0.5 * furnace, [1.0, 0.55, 0.25], roomClip(getRoom("galley")), 0.2);
     push(42.1, 7.4, 1.3, 0.35, [1.0, 0.7, 0.35], roomClip(getRoom("radio")), 0.2);
     push(60.25, 9.1, 3.2, 0.7, [0.25, 1.0, 0.45], [60.1, 4, 80, 40], 0.9);
