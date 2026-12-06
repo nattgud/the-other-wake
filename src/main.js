@@ -4,8 +4,10 @@ import { SoundSystem } from "./audio/audio.js";
 import { Renderer } from "./render/renderer.js";
 import { MAX_CREW, addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, poseOf, removeWatchkeeper, setAway, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
-import { actionsFor, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
+import { actionsFor, needleAt, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
+import { GUIDES, guideKeyOf } from "./ui/guides.js";
 import { formatClock, phaseName, REVEAL_AT } from "./game/world.js";
+import { CHAPTERS, actOf } from "./game/story.js";
 import { drawDiagram } from "./render/diagram.js";
 import { CREW_COLOURS } from "./render/people.js";
 import { CoopSession } from "./net/coop.js";
@@ -23,7 +25,7 @@ const canvas = $("scene");
 const renderer = new Renderer(canvas);
 const sound = new SoundSystem();
 
-const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, length: "standard", name: "", ...readJSON(SETTINGS_KEY) };
+const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, length: "standard", name: "", guides: {}, ...readJSON(SETTINGS_KEY) };
 renderer.setZoom(settings.zoom);
 for (const kind of ["master", "music", "effects"]) sound.volumes[kind] = settings[kind];
 $("length-select").value = settings.length;
@@ -63,7 +65,17 @@ const stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 };
 const saved = readJSON(SAVE_KEY);
 if (isValidVoyage(saved) && saved.players?.[PLAYER_ID]) $("continue-button").hidden = false;
 
-$("begin-button").addEventListener("click", () => startVoyage(false));
+// A new night starts with the briefing; the watch begins when they are ready.
+$("begin-button").addEventListener("click", () => {
+  sound.start();
+  $("title-screen").hidden = true;
+  $("briefing-screen").hidden = false;
+  $("briefing-go").focus();
+});
+$("briefing-go").addEventListener("click", () => {
+  $("briefing-screen").hidden = true;
+  startVoyage(false);
+});
 $("continue-button").addEventListener("click", () => startVoyage(true));
 $("length-select").addEventListener("change", (event) => {
   settings.length = event.target.value;
@@ -118,7 +130,6 @@ async function startVoyage(resume) {
   } else {
     voyage = createVoyage({ length: settings.length });
     addWatchkeeper(voyage, PLAYER_ID, playerName());
-    showSubtitle("Evening. The glass is falling and the swell is getting up from the west. Keep the watch until dawn.", 7);
   }
   voyage.events = [];
   // Anyone left over from an earlier co-op night is ashore until they rejoin
@@ -131,6 +142,7 @@ async function startVoyage(resume) {
   lastRoom = null;
   canvas.focus();
   saveVoyage();
+  if (resume) showChapter(actOf(voyage.clock));
 }
 
 function setPaused(paused) {
@@ -258,6 +270,7 @@ function enterAsGuest() {
   lastRoom = null;
   canvas.focus();
   showSubtitle("You come up on deck. The watch is already under way.", 5);
+  showChapter(actOf(voyage.clock));
 }
 
 function playerName() {
@@ -316,6 +329,109 @@ function updateCrewPanel() {
 }
 
 const tags = new Map();
+// ───────────── guides and the pointer ─────────────
+let pointerTarget = null;
+const guideQueue = [];
+function showGuide(key) {
+  const guide = GUIDES[key];
+  settings.guides[key] = true;
+  saveSettings();
+  $("guide-title").textContent = guide.title;
+  $("guide-steps").replaceChildren(...guide.steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+  $("guide").hidden = false;
+  clearTimeout(showGuide.timer);
+  showGuide.timer = setTimeout(closeGuide, 30000);
+}
+function closeGuide() {
+  $("guide").hidden = true;
+}
+$("guide-close").addEventListener("click", closeGuide);
+
+function updatePointer() {
+  const element = $("pointer");
+  const me = voyage.players[myId];
+  const where = pointerTarget?.where;
+  const near = where && me && Math.abs(me.y - where.y) < 0.6 && Math.abs(me.x - where.x) < 1.4;
+  const point = where && !near ? renderer.screenOf(where.x, where.y + 2.1) : null;
+  if (!point) {
+    element.hidden = true;
+    return;
+  }
+  element.hidden = false;
+  element.className = `sev-${pointerTarget.severity}`;
+  const margin = 46;
+  const w = innerWidth;
+  const h = innerHeight;
+  const inside = point.x > margin && point.x < w - margin && point.y > margin && point.y < h - margin;
+  const label = pointerTarget.title.split(" · ")[0];
+  const floor = Math.abs(where.y - me.y) < 0.6 ? "" : where.y > me.y ? " ↑" : " ↓";
+  element.lastElementChild.textContent = label + floor;
+  const arrow = element.firstElementChild;
+  if (inside) {
+    element.classList.add("onscreen");
+    element.style.left = `${point.x}px`;
+    element.style.top = `${point.y - 18}px`;
+    arrow.style.transform = "rotate(90deg)";
+  } else {
+    const cx = w / 2;
+    const cy = h / 2;
+    const dx = point.x - cx;
+    const dy = point.y - cy;
+    const scale = Math.min((w / 2 - margin) / Math.abs(dx || 1e-6), (h / 2 - margin) / Math.abs(dy || 1e-6));
+    element.style.left = `${cx + dx * scale}px`;
+    element.style.top = `${cy + dy * scale}px`;
+    arrow.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  }
+}
+
+// ───────────── the story on screen ─────────────
+let lastBeatText = "";
+const beatQueue = [];
+function showChapter(act) {
+  const chapter = CHAPTERS[act];
+  if (!chapter) return;
+  const card = $("chapter-card");
+  $("chapter-numeral").textContent = chapter.numeral;
+  $("chapter-name").textContent = chapter.name;
+  $("chapter-text").textContent = chapter.text;
+  card.classList.remove("fading");
+  card.hidden = false;
+  clearTimeout(showChapter.timer);
+  showChapter.timer = setTimeout(() => {
+    card.classList.add("fading");
+    showChapter.timer = setTimeout(() => (card.hidden = true), 2000);
+  }, 6500);
+  sound.play("deep-horn", { volume: 0.5 });
+}
+function showBeat(beat) {
+  lastBeatText = beat.text;
+  const card = $("beat-card");
+  if (!card.hidden && !card.classList.contains("fading")) {
+    beatQueue.push(beat);
+    return;
+  }
+  $("beat-title").textContent = beat.title;
+  $("beat-text").textContent = beat.text;
+  card.classList.toggle("omen", Boolean(beat.omen));
+  card.classList.remove("fading");
+  card.hidden = false;
+  if (beat.omen) sound.play("groan", { volume: 0.4 });
+  clearTimeout(showBeat.timer);
+  const hold = Math.min(14000, 4500 + beat.text.length * 55);
+  showBeat.timer = setTimeout(() => {
+    card.classList.add("fading");
+    showBeat.timer = setTimeout(() => {
+      card.hidden = true;
+      if (beatQueue.length) showBeat(beatQueue.shift());
+    }, 1200);
+  }, hold);
+}
+
+function journalHtml(limit) {
+  return (voyage.story?.journal ?? []).slice(-limit).reverse()
+    .map((entry) => `<li><time>${formatClock(entry.clock)}</time><b>${escapeHtml(entry.title)}</b>${escapeHtml(entry.text)}</li>`).join("");
+}
+
 function updateNameTags() {
   const container = $("name-tags");
   const show = role !== "solo";
@@ -444,6 +560,7 @@ addEventListener("keydown", (event) => {
     event.preventDefault();
   }
   if (event.code === "KeyF") input.lantern = true;
+  if (event.code === "KeyG") closeGuide();
   if (event.code === "Equal" || event.code === "NumpadAdd") zoomBy(1.2);
   if (event.code === "Minus" || event.code === "NumpadSubtract") zoomBy(1 / 1.2);
 });
@@ -563,6 +680,8 @@ function updateHud(dt) {
   const player = voyage.players[myId];
   $("clock-time").textContent = formatClock(voyage.clock);
   $("clock-watch").textContent = phaseName(voyage.clock);
+  const objective = CHAPTERS[actOf(voyage.clock)]?.objective ?? "";
+  if ($("objective").textContent !== objective) $("objective").textContent = objective;
 
   const room = getRoom(player.room);
   if (room && room.id !== lastRoom) {
@@ -609,6 +728,15 @@ function updateActions(player) {
   $("action-hint").textContent = current?.hint ?? "";
   $("action-hint").hidden = actions.length > 1;
   $("carrying").hidden = player.item !== "timber";
+  const gauge = $("gauge");
+  gauge.hidden = current?.kind !== "timing" || !current.enabled;
+  if (!gauge.hidden) {
+    const { zone, period, offset } = current.gauge;
+    const zoneEl = gauge.firstElementChild;
+    zoneEl.style.left = `${zone[0] * 100}%`;
+    zoneEl.style.width = `${(zone[1] - zone[0]) * 100}%`;
+    gauge.lastElementChild.style.left = `${needleAt(voyage.seconds, period, offset) * 100}%`;
+  }
 
   const key = actions.length > 1 ? actions.map((a) => `${a.id}:${a.enabled}:${a.label}`).join("|") : "";
   const container = $("choices");
@@ -645,7 +773,14 @@ function updateStatus() {
   const off = Math.abs(s.heading);
   setStat("st-heading", `Head ${Math.round(off)}° off`, off > 35 ? 2 : off > 12 ? 1 : 0);
 
-  const alerts = shipReport(voyage).filter((alert) => alert.severity > 0).slice(0, 4);
+  const report = shipReport(voyage).filter((alert) => alert.severity > 0);
+  const alerts = report.slice(0, 4);
+  pointerTarget = report.find((alert) => alert.where) ?? null;
+  for (const alert of report) {
+    const key = guideKeyOf(alert);
+    if (key && !settings.guides[key] && !guideQueue.includes(key)) guideQueue.push(key);
+  }
+  if ($("guide").hidden && guideQueue.length) showGuide(guideQueue.shift());
   const list = $("alerts");
   const html = alerts.map((alert) => `<li class="sev-${alert.severity}"><b>${escapeHtml(alert.title)}</b><span>${escapeHtml(alert.fix)}</span></li>`).join("");
   if (list.dataset.html !== html) {
@@ -659,6 +794,7 @@ function updateReport() {
   $("report-alerts").innerHTML = alerts.length
     ? alerts.map((alert) => `<li class="sev-${alert.severity}"><b>${escapeHtml(alert.title)}</b>${alert.detail ? `<span>${escapeHtml(alert.detail)}</span>` : ""}<em>${escapeHtml(alert.fix)}</em></li>`).join("")
     : "<li>All is well. Keep her head to the sea, keep steam up, keep the water out.</li>";
+  $("report-journal").innerHTML = journalHtml(12);
   $("report-log").innerHTML = voyage.log.slice(-10).reverse()
     .map((entry) => `<li><time>${formatClock(entry.clock)}</time>${escapeHtml(entry.text)}</li>`).join("");
 }
@@ -678,6 +814,7 @@ function showEnd(override = null) {
   $("end-reason").textContent = outcome.reason;
   $("end-log").innerHTML = voyage.log.filter((entry) => entry.severity >= 2).slice(-6)
     .map((entry) => `<li><time>${formatClock(entry.clock)}</time>${escapeHtml(entry.text)}</li>`).join("");
+  $("end-journal").innerHTML = journalHtml(10);
   $("end-screen").hidden = false;
   $("hud").hidden = true;
   setReport(false);
@@ -707,6 +844,7 @@ function frame(now) {
     else stepHost(dt);
     updateHud(dt);
     updateNameTags();
+    updatePointer();
     if (voyage.outcome) {
       mode = "ended";
       const delay = voyage.outcome.type === "sunk" ? 9 : voyage.outcome.type === "survived" ? 7 : 3;
@@ -781,13 +919,23 @@ function stepGuest(dt) {
 
 function playEvent(event) {
   if (event.type === "look" && event.player === myId) showSubtitle(event.text);
+  if (event.type === "chapter") showChapter(event.act);
+  if (event.type === "beat") showBeat(event);
+  if (event.type === "timing" && event.player === myId) {
+    const gauge = $("gauge");
+    gauge.classList.remove("hit", "miss");
+    void gauge.offsetWidth;
+    gauge.classList.add(event.hit ? "hit" : "miss");
+    clearTimeout(gauge.timer);
+    gauge.timer = setTimeout(() => gauge.classList.remove("hit", "miss"), 350);
+  }
   if (event.type === "sound") {
     sound.play(event.name);
     if (event.name === "whistle") renderer.whistleUntil = voyage.seconds + 3;
   }
   if (event.type === "lightning") sound.play("thunder", { delay: event.distance * 5, distance: event.distance, volume: 1 });
   if (event.type === "incident") {
-    if (event.severity >= 1) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
+    if (event.severity >= 1 && event.text !== lastBeatText) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
     if (event.severity >= 3) sound.play("alarm");
   }
   if (event.type === "sea") {

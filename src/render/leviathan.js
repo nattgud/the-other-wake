@@ -358,3 +358,99 @@ export function drawLightsBelow(ctx, state, emissive = false) {
     ctx.fill();
   }
 }
+
+// ───────────── the great sea and things that pass the hull ─────────────
+const ROGUE_SPEED = 7.5;
+
+// The great sea a rogue event sends: where its crest is (world x) and how tall it stands.
+export function rogueWave(state) {
+  const ev = state.story?.active?.find((entry) => entry.type === "rogue" && entry.hitAt);
+  if (!ev) return null;
+  const toGo = ev.hitAt - state.seconds;
+  // It rises out of the dark far ahead, rolls down on her, and runs on astern
+  const x = 98 + toGo * ROGUE_SPEED;
+  const grow = toGo > 0 ? Math.min(1, (18 - toGo) / 10) : Math.max(0, 1 + toGo / 5);
+  return { x, height: 2.5 + 7.5 * grow, grow, toGo };
+}
+
+// Extra height the great sea adds to the surface at world x (steep face towards the ship)
+export function rogueHump(wave, x) {
+  if (!wave) return 0;
+  const d = x - wave.x;
+  const width = d < 0 ? 8 : 26;
+  return wave.height * Math.exp(-((d / width) ** 2));
+}
+
+// Spray torn off the crest of the great sea
+export function drawRogueCrest(ctx, wave, seaAt, time, emissive = false) {
+  if (!wave || wave.grow <= 0) return;
+  ctx.save();
+  // A pale line of breaking water along its face: it glows a little so it reads at night
+  ctx.lineCap = "round";
+  for (let i = 0; i < 60; i += 1) {
+    const x = wave.x - 14 + i * 0.8;
+    const k = Math.exp(-(((x - wave.x) / 9) ** 2)) * wave.grow;
+    ctx.strokeStyle = emissive ? `rgba(0,255,0,${0.55 * k})` : `rgba(230,240,240,${0.8 * k})`;
+    ctx.lineWidth = 0.15 + 0.5 * k;
+    ctx.beginPath();
+    ctx.moveTo(x, seaAt(x));
+    ctx.lineTo(x + 0.8, seaAt(x + 0.8));
+    ctx.stroke();
+  }
+  for (let i = 0; i < 60; i += 1) {
+    const along = (hash(301, i) - 0.5) * 18;
+    const x = wave.x + along - ((time * 3 + hash(302, i) * 9) % 9);
+    const y = seaAt(x) + hash(303, i) * 1.4 * wave.grow;
+    ctx.fillStyle = emissive ? `rgba(0,255,0,${0.3 * wave.grow})` : `rgba(225,235,238,${(0.15 + hash(304, i) * 0.35) * wave.grow})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 0.5 + hash(305, i), 0.12 + hash(306, i) * 0.2, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// When the sea breaks in, something long and dark slides past outside. Ship coordinates.
+export function drawLeakPassers(ctx, state) {
+  for (const breach of state.systems.breaches) {
+    if (breach.at === undefined) continue;
+    const p = (state.seconds - breach.at) / 5;
+    if (p < 0 || p > 1) continue;
+    const fade = Math.min(1, p * 6, (1 - p) * 5);
+    const dir = breach.id % 2 ? 1 : -1;
+    const head = breach.x - dir * (30 - p * 60);
+    const depth = Math.min(breach.y - 1.2, KEEL_Y - 1.4);
+    const length = 22;
+    // A body that tapers to nothing behind it and ripples as it swims
+    const at = (u) => depth + Math.sin(u * 9 - state.seconds * 5) * 0.35 * u;
+    const half = (u) => 1.3 * Math.sin(Math.PI * Math.min(1, 0.15 + u * 0.95)) * (1 - u * 0.6);
+    ctx.save();
+    ctx.fillStyle = `rgba(2, 4, 6, ${0.85 * fade})`;
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i += 1) {
+      const u = i / 40;
+      const x = head + dir * -u * length;
+      if (i) ctx.lineTo(x, at(u) + half(u));
+      else ctx.moveTo(x, at(u) + half(u));
+    }
+    for (let i = 40; i >= 0; i -= 1) {
+      const u = i / 40;
+      ctx.lineTo(head + dir * -u * length, at(u) - half(u));
+    }
+    ctx.closePath();
+    ctx.fill();
+    // A ragged fin along its back, and one pale eye that does not look at you
+    ctx.beginPath();
+    for (let i = 0; i <= 12; i += 1) {
+      const u = 0.25 + i * 0.04;
+      const x = head + dir * -u * length;
+      ctx.lineTo(x, at(u) + half(u) + (i % 2 ? 0.9 : 0.1));
+    }
+    ctx.lineTo(head + dir * -0.73 * length, at(0.73) + half(0.73));
+    ctx.fill();
+    ctx.fillStyle = `rgba(200, 215, 190, ${0.7 * fade})`;
+    ctx.beginPath();
+    ctx.ellipse(head - dir * 1.2, at(0.05) + 0.25, 0.18, 0.08, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+}

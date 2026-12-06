@@ -2,7 +2,7 @@ import { LAMPS, ROOMS, DOORS, getRoom, roomContaining, CONNECTORS } from "../gam
 import { hash, lightningStrikesBetween, seaHeight } from "../game/world.js";
 import { STATIONS } from "../game/systems.js";
 import { REVEAL_AT } from "../game/world.js";
-import { BEAST_X } from "./leviathan.js";
+import { BEAST_X, rogueWave } from "./leviathan.js";
 import { drawWorld } from "./scene.js";
 import { LightingCompositor, MAX_LIGHTS } from "./lighting.js";
 
@@ -38,6 +38,7 @@ export class Renderer {
     this.lastSeconds = 0;
     this.crank = 0;
     this.shake = 0;
+    this.pull = 0;
     this.tint = layer(2048, 420);
     this.size = { width: 0, height: 0 };
   }
@@ -91,12 +92,27 @@ export class Renderer {
       target.x += (BEAST_X * 0.62 - target.x) * cine;
       target.y += (150 - target.y) * cine;
     }
+    // Big moments pull the camera back so you can see them coming: the great sea
+    // rolling down on her, or something passing the hull when the sea breaks in.
+    const wave = rogueWave(state);
+    let pullTo = 0;
+    if (wave && wave.toGo < 16 && wave.toGo > -4) pullTo = 1;
+    else if (state.systems.breaches.some((b) => b.at !== undefined && state.seconds - b.at < 5 && state.seconds >= b.at)) pullTo = 0.45;
+    else if (state.systems.lastSea && state.seconds - state.systems.lastSea.at < 2.5 && state.systems.lastSea.severity > 7) pullTo = 0.35;
+    this.pull += (pullTo - this.pull) * (1 - Math.exp(-realDt * (pullTo > this.pull ? 1.4 : 0.8)));
+    if (this.pull > 0.01 && cine === 0) {
+      const p = smoothstep(this.pull);
+      const middle = wave ? (shipToWorld.transformPoint(new DOMPoint(48, 0)).x + Math.min(wave.x, 175)) / 2 : target.x;
+      target.x += (middle - target.x) * p * (wave ? 1 : 0);
+      target.y += ((wave ? 3 : -2) - target.y) * p * (wave ? 1 : 0.5);
+    }
     if (!this.focus || Math.hypot(this.focus.x - target.x, this.focus.y - target.y) > 30) this.focus = { x: target.x, y: target.y };
     const follow = 1 - Math.exp(-realDt * 4.5);
     this.focus.x += (target.x - this.focus.x) * follow;
     this.focus.y += (target.y - this.focus.y) * (1 - Math.exp(-realDt * 6));
 
-    const zoom = Math.exp(Math.log(this.zoom) * (1 - cine) + Math.log(0.016) * cine);
+    const pulled = Math.exp(Math.log(this.zoom) * (1 - smoothstep(this.pull)) + Math.log(Math.min(this.zoom, 0.085)) * smoothstep(this.pull));
+    const zoom = Math.exp(Math.log(pulled) * (1 - cine) + Math.log(0.016) * cine);
     const ppm = Math.min(cssH / 8.5, cssW / 13) * dpr * zoom;
     const camRot = state.ship.pitch * 0.5;
     const cos = Math.cos(camRot);
@@ -219,7 +235,7 @@ export class Renderer {
         stride: player.stride,
         carrying: player.carrying,
         moving: speed > 0.15,
-        running: speed > 2.1,
+        running: speed > 3.2,
         lanternWorld: display.view?.lanternWorld,
         colour: player.colour ?? 0,
         name: player.name,

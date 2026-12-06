@@ -434,3 +434,65 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
   padding: 6px 14px; font: 13px Georgia, serif; color: var(--ink);
   background: rgba(60, 20, 14, 0.85); border: 1px solid rgba(232, 138, 112, 0.5); pointer-events: none;
 }
+
+/* Timing gauge: strike while the needle is in the zone */
+#gauge {
+  position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 108px);
+  width: 210px; height: 22px; border: 1px solid var(--line); background: rgba(5, 9, 13, 0.8); border-radius: 3px; pointer-events: none;
+}
+#gauge .zone { position: absolute; top: 2px; bottom: 2px; background: rgba(120, 190, 110, 0.55); border-radius: 2px; }
+#gauge .needle { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 6px #fff; }
+#gauge.hit { border-color: #8fd27a; box-shadow: 0 0 14px rgba(143, 210, 122, 0.7); }
+#gauge.miss { border-color: #ff4a3a; box-shadow: 0 0 14px rgba(255, 74, 58, 0.7); }
+
+/* Arrow to the worst trouble */
+#pointer { position: absolute; left: 0; top: 0; pointer-events: none; display: flex; align-items: center; gap: 6px; transform: translate(-50%, -50%); }
+#pointer .arrow { display: inline-block; font-size: 26px; color: #ff6a4a; text-shadow: 0 0 8px rgba(0,0,0,0.9); }
+#pointer .label { font: 12px Georgia, serif; color: var(--ink); background: rgba(5, 9, 13, 0.7); padding: 2px 7px; border-radius: 2px; white-space: nowrap; }
+#pointer.sev-1 .arrow { color: #c9a24f; }
+#pointer.sev-2 .arrow { color: #f08a3a; }
+#pointer.onscreen .arrow { animation: bob 0.9s ease-in-out infinite; }
+@keyframes bob { 50% { translate: 0 -6px; } }
+
+/* First-time guide card */
+#guide {
+  position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 34px); width: min(400px, 60vw);
+  padding: 14px 18px 12px; background: rgba(10, 16, 20, 0.92); border: 1px solid var(--brass); border-radius: 4px;
+  pointer-events: auto; box-shadow: 0 8px 30px rgba(0,0,0,0.6); animation: guide-in 0.35s ease-out;
+}
+#guide small { font: 11px system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--brass); }
+#guide h3 { margin: 2px 0 8px; font: 20px Georgia, serif; }
+#guide ol { margin: 0 0 10px 18px; padding: 0; font: 14px/1.4 Georgia, serif; }
+#guide li { margin-bottom: 4px; }
+#guide button { float: right; padding: 5px 12px; background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; font: 13px Georgia, serif; }
+@keyframes guide-in { from { opacity: 0; transform: translateY(12px); } }
+
+/* Story */
+#objective { font: italic 12px Georgia, serif; color: var(--ink); opacity: 0.85; max-width: 46vw; margin-top: 3px; }
+#beat-card {
+  position: absolute; left: 50%; top: 13%; transform: translateX(-50%); width: min(520px, 82vw); text-align: center;
+  padding: 10px 18px 12px; background: linear-gradient(rgba(4, 8, 11, 0.88), rgba(4, 8, 11, 0.7)); border-top: 1px solid rgba(201, 162, 79, 0.5); border-bottom: 1px solid rgba(201, 162, 79, 0.5);
+  pointer-events: none; animation: beat-in 0.8s ease-out;
+}
+#beat-card small { font: 11px system-ui, sans-serif; letter-spacing: 0.22em; text-transform: uppercase; color: var(--brass); }
+#beat-card.omen small { color: #d06a5a; }
+#beat-card.omen { border-color: rgba(208, 106, 90, 0.6); }
+#beat-card p { margin: 5px 0 0; font: italic 16px/1.45 Georgia, serif; }
+#beat-card.fading { opacity: 0; transition: opacity 1.2s; }
+@keyframes beat-in { from { opacity: 0; letter-spacing: 0.02em; } }
+#chapter-card {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.2) 70%); pointer-events: none; animation: chapter-in 1.6s ease-out;
+}
+#chapter-card span { font: 14px Georgia, serif; letter-spacing: 0.5em; color: var(--brass); }
+#chapter-card h2 { margin: 6px 0 12px; font: 46px Georgia, serif; letter-spacing: 0.08em; text-shadow: 0 2px 18px #000; }
+#chapter-card p { max-width: min(560px, 84vw); font: italic 17px/1.5 Georgia, serif; color: var(--ink); text-shadow: 0 1px 6px #000; margin: 0; }
+#chapter-card.fading { opacity: 0; transition: opacity 2s; }
+@keyframes chapter-in { from { opacity: 0; } }
+.briefing { max-width: 560px; text-align: left; background: rgba(5, 9, 13, 0.88); padding: 22px 28px; border: 1px solid var(--line); border-radius: 4px; }
+.briefing p { font: 15px/1.55 Georgia, serif; }
+.briefing .note { font-size: 12px; }
+#report-journal li b, #end-journal li b { display: block; font-weight: normal; color: var(--brass); font-size: 12px; letter-spacing: 0.08em; }
+#end-journal { list-style: none; padding: 0; max-height: 30vh; overflow-y: auto; text-align: left; font: 13px/1.4 Georgia, serif; }
+#end-journal li { margin-bottom: 6px; }
+.end-journal-head { font: 13px Georgia, serif; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }

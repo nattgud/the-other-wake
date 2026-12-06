@@ -380,6 +380,16 @@ const SYNTHS = {
     noiseBurst(ctx, system, out, when, 0.25, "bandpass", 900, 4, 0.2 * volume);
     tone(ctx, out, when, 140, 0.2, 0.12 * volume, "triangle");
   },
+  strike(ctx, out, when, volume, system) {
+    // A maul ringing on a wedge
+    tone(ctx, out, when, 620, 0.35, 0.16 * volume, "triangle");
+    tone(ctx, out, when, 1490, 0.18, 0.06 * volume);
+    noiseBurst(ctx, system, out, when, 0.06, "highpass", 2500, 1, 0.25 * volume);
+  },
+  miss(ctx, out, when, volume, system) {
+    tone(ctx, out, when, 95, 0.25, 0.18 * volume, "triangle");
+    noiseBurst(ctx, system, out, when, 0.12, "lowpass", 500, 1, 0.2 * volume);
+  },
   door(ctx, out, when, volume, system) {
     tone(ctx, out, when, 70, 0.6, 0.35 * volume);
     noiseBurst(ctx, system, out, when, 0.3, "lowpass", 900, 0.7, 0.3 * volume);

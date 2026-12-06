@@ -8,7 +8,7 @@ import { COMPARTMENTS, STATIONS, waterLevel } from "../game/systems.js";
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
-import { drawHorizonGlimpse, drawLeviathan, drawLightsBelow, drawShadowBelow } from "./leviathan.js";
+import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
 const TAU = Math.PI * 2;
 const BRASS = "#b48c3c";
@@ -1019,6 +1019,11 @@ function drawBoiler(ctx, time, systems) {
   // Main steam pipe to the engine
   line(ctx, 46.0, FLOORS.tween + 1.3, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
   line(ctx, 44.6, FLOORS.tween + 2.45, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
+  // Safety valve: a pipe down from the steam dome to a lever a man can reach
+  line(ctx, 53.25, FLOORS.tween + 1.1, 53.25, floor + 1.5, "#6a6258", 0.1);
+  const shake = systems.valveStuck ? Math.sin(time * 40) * 0.04 : 0;
+  line(ctx, 53.25, floor + 1.5, 53.75 + shake, floor + 1.15, systems.valveStuck ? "#c8502a" : BRASS, 0.07);
+  circle(ctx, 53.25, floor + 1.5, 0.09, "#3a3632");
   // Uptake rising through the boiler tops to the casing
   rect(ctx, 45.6, FLOORS.tween + 1.3, 48.2, FLOORS.main, "#2e3230");
 }
@@ -1296,8 +1301,10 @@ function drawSea(ctx, view, state, conditions, fx) {
   const x0 = view.worldBounds.x0 - 8;
   const x1 = view.worldBounds.x1 + 8;
   const step = Math.max(0.25, (x1 - x0) / 220);
+  const wave = rogueWave(state);
+  const seaAt = (x) => seaHeight(x, t, weather.waves) + rogueHump(wave, x);
   const surface = [];
-  for (let x = x0; x <= x1 + step; x += step) surface.push([x, seaHeight(x, t, weather.waves)]);
+  for (let x = x0; x <= x1 + step; x += step) surface.push([x, seaAt(x)]);
 
   // Everything outside the hull is under water below the surface; the hull's inside stays dry.
   ctx.save();
@@ -1325,7 +1332,9 @@ function drawSea(ctx, view, state, conditions, fx) {
   drawShadowBelow(ctx, state);
   ctx.setTransform(view.shipMatrix);
   drawLightsBelow(ctx, state);
+  drawLeakPassers(ctx, state);
   ctx.setTransform(view.worldMatrix);
+  drawRogueCrest(ctx, wave, seaAt, t);
 
   // Foam along the crest and streaks blown off it
   ctx.beginPath();
@@ -1430,6 +1439,8 @@ function drawMask(mask, view, state, conditions, fx) {
   ctx.save();
   ctx.setTransform(new DOMMatrix().scaleSelf(mask.canvas.width / view.width, mask.canvas.width / view.width).multiply(view.worldMatrix));
   drawShadowBelow(ctx, state, true);
+  const wave = rogueWave(state);
+  if (wave) drawRogueCrest(ctx, wave, (x) => seaHeight(x, time, conditions.weather.waves) + rogueHump(wave, x), time, true);
   ctx.restore();
   ctx.fillStyle = "rgb(0,255,0)";
   for (const lamp of LAMPS) {

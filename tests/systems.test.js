@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addWatchkeeper, createVoyage, stepVoyage } from "../src/game/sim.js";
 import { FLOORS } from "../src/game/ship.js";
-import { STATIONS, addBreach, actionsFor, capacityOf, getCompartment, shipReport, startFire, waterLevel } from "../src/game/systems.js";
+import { STATIONS, addBreach, actionsFor, capacityOf, getCompartment, inZone, shipReport, startFire, waterLevel } from "../src/game/systems.js";
 
 function voyage(seed = 5) {
   const state = createVoyage({ seed });
@@ -65,9 +65,51 @@ test("a leak floods its compartment; shoring it with timber stops it", () => {
   assert.equal(s.timber.bosun, 5);
 
   stand(player, breach);
-  hold(state, 8, { choose: `breach-${breach.id}`, act: true });
+  hold(state, 5, { choose: `breach-${breach.id}`, act: true });
+  assert.equal(player.item, null, "the timber is set as a shore");
+  const wedge = actionsFor(state, player).find((a) => a.id === `wedge-${breach.id}`);
+  assert.equal(wedge.kind, "timing");
+  // A blow out of time does nothing; three in time drive the wedges home
+  for (let blows = 0; blows < 40 && s.breaches.length; ) {
+    stepVoyage(state, 0.05, { local: {} });
+    if (!inZone(state.seconds, wedge.gauge)) continue;
+    stepVoyage(state, 0.02, { local: { choose: wedge.id } });
+    blows += 1;
+  }
   assert.equal(s.breaches.length, 0);
-  assert.equal(player.item, null);
+});
+
+test("a stuck safety valve bursts the boiler unless it is struck free", () => {
+  const { state, player, s } = voyage();
+  s.valveStuck = { strikes: 0 };
+  s.pressure = 240;
+  stand(player, STATIONS.safety);
+  const action = actionsFor(state, player).find((a) => a.id === "safety-valve");
+  assert.ok(action);
+  for (let i = 0; i < 400 && s.valveStuck; i += 1) {
+    stepVoyage(state, 0.05, { local: {} });
+    if (inZone(state.seconds, action.gauge)) stepVoyage(state, 0.02, { local: { choose: "safety-valve" } });
+  }
+  assert.equal(s.valveStuck, false);
+  assert.ok(!s.fires.stokehold, "freed in time");
+
+  const other = voyage();
+  other.s.valveStuck = { strikes: 0 };
+  other.s.pressure = 250;
+  hold(other.state, 10, {});
+  assert.equal(other.s.valveStuck, false);
+  assert.ok(other.s.fires.stokehold > 0, "the boiler burst");
+});
+
+test("an overloaded dynamo is saved by throwing the switches in the card's order", () => {
+  const { state, player, s } = voyage();
+  stand(player, STATIONS.switchboard);
+  state.systems.overload = { order: ["II", "IV", "I"], done: 0, timer: 45 };
+  hold(state, 0.1, { choose: "switch-I" });
+  assert.equal(s.overload.done, 0, "wrong switch starts it over");
+  for (const id of ["II", "IV", "I"]) hold(state, 0.1, { choose: `switch-${id}` });
+  assert.equal(s.overload, null);
+  assert.equal(s.breakerTripped, false);
 });
 
 test("a hold stops filling at the waterline", () => {

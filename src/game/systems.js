@@ -42,6 +42,7 @@ export const STATIONS = {
   carpenter: { x: 10.8, y: FLOORS.main, where: "Steering Gear Room (carpenter's bench)" },
   bosun: { x: 91.4, y: FLOORS.tween, where: "Bosun's Store" },
   handpump: { x: 64.2, y: FLOORS.main, where: "Fore Well Deck" },
+  safety: { x: 53.1, y: FLOORS.tank, where: "Stokehold (safety valve lever)" },
   bearing: { x: 18, y: FLOORS.tank, where: "Shaft Tunnel" },
 };
 
@@ -53,6 +54,7 @@ const COAL_PER_FURNACE = 8; // shovels to fill a furnace from empty
 const MAX_COAL_PILE = 40;
 const FURNACE_BURN = 1 / 540; // a full furnace lasts nine minutes
 const DEEP_WATER = 1.5; // too deep to work a leak
+const BRACED = 0.55; // a leak's shore is set; the rest is wedging
 
 // ───────────────────────────── random ─────────────────────────────
 export function random(state) {
@@ -61,6 +63,32 @@ export function random(state) {
   t = Math.imul(t ^ (t >>> 15), t | 1);
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// ───────────────────────────── timing gauges ─────────────────────────────
+// A needle that swings to and fro; a timed job is done by striking while it is in the
+// marked zone. The ship's clock drives it, so every screen shows the same needle.
+export function needleAt(seconds, period = 1.8, offset = 0) {
+  const t = ((seconds + offset) / period) % 1;
+  return t < 0.5 ? t * 2 : 2 - t * 2;
+}
+
+// Struck in time if the needle was in the zone at any moment in the last third of a
+// second: forgiving to a guest whose press reaches the host a little late.
+export function inZone(seconds, gauge) {
+  for (let back = 0; back <= 0.34; back += 0.04) {
+    const v = needleAt(seconds - back, gauge.period, gauge.offset);
+    if (v >= gauge.zone[0] && v <= gauge.zone[1]) return true;
+  }
+  return false;
+}
+
+export function strike(state, player, gauge, onHit, onMiss) {
+  const hit = inZone(state.seconds, gauge);
+  state.events.push({ type: "sound", name: hit ? "strike" : "miss", x: player.x, y: player.y });
+  state.events.push({ type: "timing", player: player.id, hit });
+  if (hit) onHit();
+  else onMiss?.();
 }
 
 export function createSystems(seed = 1) {
@@ -105,6 +133,8 @@ export function createSystems(seed = 1) {
     compassSpin: false,
     blackout: false,
     screwFouled: false,
+    valveStuck: false,
+    overload: null,
   };
 }
 
@@ -192,8 +222,15 @@ export function stepSystems(state, dt, weather) {
   const anyValve = Object.values(s.valves).some(Boolean);
   const used = (s.speed / 10) * 2.4 + (s.power ? 0.35 : 0) + (anyValve ? 0.4 * pumpFactor : 0) + 0.1 + s.hoseUse;
   s.hoseUse = 0;
-  s.pressure = clamp(s.pressure + (generated - used) * 4 * dt, 0, 205);
-  if (s.pressure >= 200) {
+  if (s.valveStuck) {
+    // Nothing lets the steam go: pressure climbs past the red line
+    s.pressure = clamp(s.pressure + (Math.max(0, generated - used) * 4 + 2.2) * dt, 0, 270);
+    s.safetyLifting = false;
+    if (s.pressure >= 255) burstBoiler(state);
+  } else s.pressure = clamp(s.pressure + (generated - used) * 4 * dt, 0, 205);
+  if (s.valveStuck) {
+    // no relief while it is stuck
+  } else if (s.pressure >= 200) {
     if (!s.safetyLifting) state.events.push({ type: "sound", name: "whistle", x: 46, y: FLOORS.upper });
     s.safetyLifting = true;
     s.pressure = 200;
@@ -210,6 +247,13 @@ export function stepSystems(state, dt, weather) {
   s.speed += (targetSpeed - s.speed) * Math.min(1, dt / 20);
 
   // Electricity ------------------------------------------------------
+  if (s.overload) {
+    s.overload.timer -= dt;
+    if (s.overload.timer <= 0) {
+      s.overload = null;
+      tripBreaker(state, "The dynamo overloaded");
+    }
+  }
   const switchboardFire = (s.fires["engine-upper"] ?? 0) > 0.5;
   s.power = !s.breakerTripped && s.pressure > 70 && machineryLevel < FLOORS.tank + 1.2 && !switchboardFire && !s.blackout;
 
@@ -390,6 +434,37 @@ function randomIncidents(state, dt, weather) {
     log(state, "A shaft bearing in the tunnel is running hot. Oil it before it seizes.", 2);
   }
   if (!s.breakerTripped && random(state) < 0.00015 * load) tripBreaker(state, "Damp got into the switchboard");
+  if (!s.valveStuck && state.clock > 60 && s.pressure > 150 && random(state) < 0.00016 * load) {
+    s.valveStuck = { strikes: 0 };
+    log(state, "The boiler safety valve has stuck shut. Pressure is climbing past the red line — free it before the boiler bursts!", 3);
+    state.events.push({ type: "sound", name: "alarm", x: 53, y: FLOORS.tank });
+  }
+  if (!s.overload && s.power && state.clock > 40 && random(state) < 0.00016 * load) startOverload(state);
+}
+
+const SWITCHES = ["I", "II", "III", "IV"];
+const CIRCUITS = { I: "deck lights", II: "pump motor", III: "wireless", IV: "galley" };
+export function startOverload(state) {
+  const s = state.systems;
+  const order = [...SWITCHES];
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random(state) * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  s.overload = { order: order.slice(0, 3), done: 0, timer: 45 };
+  log(state, `The dynamo is overloading. Shed the load at the switchboard in the order on the card: ${s.overload.order.join(" → ")}.`, 2);
+}
+
+function burstBoiler(state) {
+  const s = state.systems;
+  s.valveStuck = false;
+  s.pressure = 20;
+  s.furnaces = s.furnaces.map((f) => f * 0.2);
+  startFire(state, "stokehold", 0.35);
+  addBreach(state, "machinery", 0.5, "stove");
+  state.events.push({ type: "sea", severity: 9, beam: 0.4 });
+  state.events.push({ type: "sound", name: "rise", x: 49, y: FLOORS.tank });
+  log(state, "The boiler has burst a seam! Scalding steam, fire in the stokehold, and the sea coming in below.", 3);
 }
 
 export function tripBreaker(state, cause) {
@@ -414,7 +489,7 @@ export function addBreach(state, compartmentId, rate, kind) {
   const x1 = Math.min(room.x1, c.x1) - 0.8;
   // A bigger crew can shore faster, so the sea comes in harder
   rate *= crewLoad(state) ** 0.25;
-  const breach = { id: s.nextId++, comp: c.id, room: room.id, x: x0 + random(state) * Math.max(0, x1 - x0), y: room.y, rate, patch: 0, kind };
+  const breach = { id: s.nextId++, comp: c.id, room: room.id, x: x0 + random(state) * Math.max(0, x1 - x0), y: room.y, rate, patch: 0, kind, at: state.seconds };
   s.breaches.push(breach);
   return breach;
 }
@@ -545,17 +620,38 @@ export function actionsFor(state, player) {
     if (Math.abs(breach.y - player.y) > 0.01 || Math.abs(breach.x - player.x) > 1.3) continue;
     const tooDeep = depth > DEEP_WATER;
     const hasTimber = player.item === "timber";
+    if (breach.patch >= BRACED) {
+      // The shore is in: drive the wedges home, one good blow at a time
+      const gauge = { period: 1.6, offset: breach.id * 0.37, zone: [0.62, 0.86] };
+      list.push({
+        id: `wedge-${breach.id}`, kind: "timing", gauge, progress: breach.patch,
+        enabled: !tooDeep,
+        label: "Drive the wedges",
+        hint: tooDeep ? "Too deep to work here: pump this compartment down first" : "Strike when the needle is in the marked zone",
+        run() {
+          strike(state, player, gauge, () => {
+            breach.patch = Math.min(1, breach.patch + 0.151);
+            if (breach.patch >= 1) {
+              s.breaches.splice(s.breaches.indexOf(breach), 1);
+              log(state, `The leak in the ${getCompartment(breach.comp).name} is shored up.`, 0);
+            }
+          }, () => {
+            breach.patch = Math.max(BRACED, breach.patch - 0.04);
+          });
+        },
+      });
+      continue;
+    }
     list.push({
-      id: `breach-${breach.id}`, kind: "hold", progress: breach.patch,
+      id: `breach-${breach.id}`, kind: "hold", progress: breach.patch / BRACED,
       enabled: hasTimber && !tooDeep,
-      label: "Shore the leak",
-      hint: tooDeep ? "Too deep to work here: pump this compartment down first" : hasTimber ? "Hold to shore it with timber" : "You need shoring timber (Bosun's Store or carpenter's bench aft)",
+      label: "Brace a shore against the leak",
+      hint: tooDeep ? "Too deep to work here: pump this compartment down first" : hasTimber ? "Hold to set the timber against the plating" : "You need shoring timber (Bosun's Store or carpenter's bench aft)",
       run(dt) {
-        breach.patch = Math.min(1, breach.patch + dt / 7);
-        if (breach.patch >= 1) {
-          s.breaches.splice(s.breaches.indexOf(breach), 1);
+        breach.patch = Math.min(BRACED, breach.patch + dt / 4);
+        if (breach.patch >= BRACED) {
           player.item = null;
-          log(state, `The leak in the ${getCompartment(breach.comp).name} is shored up.`, 0);
+          log(state, "The shore is braced. Now drive the wedges home.", 0);
         }
       },
     });
@@ -725,6 +821,49 @@ export function actionsFor(state, player) {
       });
     }
   }
+  if (at(STATIONS.safety, 0.55) && s.valveStuck) {
+    const gauge = { period: 1.3, offset: 0.2, zone: [0.7, 0.9] };
+    list.push({
+      id: "safety-valve", kind: "timing", gauge, progress: s.valveStuck.strikes / 4, enabled: !(s.fires.stokehold > 0.5),
+      label: "Strike the valve lever free",
+      hint: s.fires.stokehold > 0.5 ? "Too much fire here" : `${Math.round(s.pressure)} psi · strike in the marked zone (${4 - s.valveStuck.strikes} more)`,
+      run() {
+        strike(state, player, gauge, () => {
+          s.valveStuck.strikes += 1;
+          if (s.valveStuck.strikes >= 4) {
+            s.valveStuck = false;
+            state.events.push({ type: "sound", name: "whistle", x: 46, y: FLOORS.upper });
+            log(state, "The safety valve lifts with a scream of steam. The pressure falls.", 0);
+          }
+        });
+      },
+    });
+  }
+  if (at(STATIONS.switchboard, 0.9) && s.overload) {
+    const next = s.overload.order[s.overload.done];
+    for (const id of SWITCHES) {
+      const thrown = s.overload.order.indexOf(id) >= 0 && s.overload.order.indexOf(id) < s.overload.done;
+      list.push({
+        id: `switch-${id}`, kind: "tap", enabled: !thrown,
+        label: `Throw switch ${id} · ${CIRCUITS[id]}`,
+        hint: thrown ? "Off" : `Card: ${s.overload.order.join(" → ")} · ${Math.ceil(s.overload.timer)} s`,
+        run() {
+          state.events.push({ type: "sound", name: "valve", x: player.x, y: player.y });
+          if (id === next) {
+            s.overload.done += 1;
+            if (s.overload.done >= s.overload.order.length) {
+              s.overload = null;
+              log(state, "The load is off and the dynamo settles. Switch the circuits back in one by one.", 0);
+            }
+          } else {
+            s.overload.done = 0;
+            s.overload.timer = Math.max(4, s.overload.timer - 8);
+            log(state, `Wrong switch! The dynamo lurches. Start again: ${s.overload.order.join(" → ")}.`, 1);
+          }
+        },
+      });
+    }
+  }
   if (at(STATIONS.handpump, 0.8)) {
     const forward = ["hold2", "hold1", "forepeak"];
     const total = forward.reduce((sum, id) => sum + s.water[id], 0);
@@ -860,6 +999,8 @@ export function shipReport(state) {
     if (fuel < 0.3) add(fuel < 0.1 ? 2 : 1, `furnace-${index}`, `No. ${index + 1} furnace low · ${Math.round(fuel * 100)}%`, "", "Stoke it (Stokehold)", STATIONS.furnaces[index]);
   });
   if (s.coalPile < 8) add(s.coalPile < 2 ? 2 : 1, "coal", `Coal short on the plates · ${Math.floor(s.coalPile)}`, "", "Trim coal in the Cross Bunker (hold)", STATIONS.bunker);
+  if (s.valveStuck) add(3, "safety", `Safety valve stuck · ${Math.round(s.pressure)} psi`, "At 255 psi the boiler bursts", "Strike the valve lever free (Stokehold, aft of the boilers)", STATIONS.safety);
+  if (s.overload) add(3, "overload", `Dynamo overloading · ${Math.ceil(s.overload.timer)} s`, `Card order: ${s.overload.order.join(" → ")}`, "Throw the switches in order (Engine Room grating)", STATIONS.switchboard);
   if (s.breakerTripped) add(2, "breaker", "Lights out · breaker tripped", "No electric light anywhere", "Reset it at the switchboard (Engine Room grating)", STATIONS.switchboard);
   else if (!s.power && !s.blackout) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1]);
   if (s.bearing.state === "hot") add(2, "bearing", `Bearing running hot · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold)", STATIONS.bearing);

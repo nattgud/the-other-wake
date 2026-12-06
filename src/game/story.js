@@ -16,6 +16,7 @@ import {
   shipReport,
   startFire,
   storyHooks,
+  strike,
   tripBreaker,
 } from "./systems.js";
 
@@ -36,6 +37,70 @@ export const ACTS = [
   { until: Infinity, name: "Dawn", gap: Infinity },
 ];
 
+// What each act is about, for the card that opens it and the line under the clock
+export const CHAPTERS = [
+  { numeral: "I", name: "Evening", text: "The glass is falling. Out to the west the sky has gone the colour of a bruise, and the swell is getting up.", objective: "Learn the ship. Keep steam up and the water out." },
+  { numeral: "II", name: "The Storm", text: "The gale comes with the dark. She climbs every sea and drops off its back, and under the noise something keeps pace with her.", objective: "Keep her head to the sea. Shore every leak." },
+  { numeral: "III", name: "The Deep", text: "The storm is passing, but the knocking has not stopped. It comes from below the waterline. From outside.", objective: "Listen. When it rises beneath her, ring STOP." },
+  { numeral: "IV", name: "The Calm", text: "The wind dies all at once. The sea goes flat as oil and the fog comes down. Nobody aboard can say why that is worse.", objective: "Hold on. Dawn comes at six." },
+  { numeral: "V", name: "Dawn", text: "Grey light. The fog is thinning, and ahead of her the sea is rising.", objective: "Get her head to it." },
+];
+
+// Things that happen on this night whatever else does (clock in minutes after 18:00)
+const BEATS = [
+  { at: 14, title: "On the chart table", text: "In the captain's hand: “Calder Bay lost hereabouts, 1871. She reported a knocking under her hull for three nights before. Keep her moving.”" },
+  { at: 95, title: "The lookout", text: "The lookout comes down white in the face. A light went past under the water, he says, as big as a lifeboat. Then a second one, keeping station on her." },
+  { at: 265, title: "Warm plating", text: "The trimmers say the bunker plating is warm to the touch. Below the waterline. In the North Atlantic, in October." },
+  { at: 380, title: "The captain's cabin", text: "Captain Harrow's door stands open and his cabin is empty. There is salt water half an inch deep on the floor, and the porthole is screwed shut from the inside." },
+  { at: 470, title: "The rhythm", text: "The knocking has a rhythm now. The wireless operator listens, goes pale, and writes it down: it is the Merrow's own call sign." },
+  { at: 560, title: "Soundings", text: "The lead finds bottom at forty fathoms where the chart says two thousand. Then, while they watch the line, the bottom moves." },
+  { at: 650, title: "The breath", text: "In the flat calm every soul aboard hears it at once: one long, slow breath, from everywhere and nowhere." },
+];
+
+// The kind of trouble nobody can explain gets its own heading when it starts
+const OMENS = {
+  knock: "Something knocks",
+  lights: "Lights below",
+  scrape: "Something scrapes the keel",
+  strike: "It rises",
+  screw: "Something has the screw",
+  bell: "The bell",
+  compass: "The compass",
+  blackout: "Darkness",
+  lifted: "Lifted",
+  horizon: "On the horizon",
+  soundings: "Soundings",
+  rogue: "A great sea",
+};
+
+function remember(state, title, text) {
+  const story = state.story;
+  story.journal ??= [];
+  story.journal.push({ clock: state.clock, title, text });
+  if (story.journal.length > 40) story.journal.shift();
+}
+
+// Chapter cards, fixed beats: told to every screen through events, kept in the journal
+function stepNarrative(state) {
+  const story = state.story;
+  const act = actOf(state.clock);
+  if (story.chapter !== act) {
+    story.chapter = act;
+    const chapter = CHAPTERS[act];
+    if (chapter) {
+      state.events.push({ type: "chapter", act });
+      remember(state, `${chapter.numeral} · ${chapter.name}`, chapter.text);
+    }
+  }
+  story.beat ??= 0;
+  while (story.beat < BEATS.length && state.clock >= BEATS[story.beat].at) {
+    const beat = BEATS[story.beat++];
+    // A beat long past (a resumed or warped night) is only written down
+    if (state.clock - beat.at < 20) state.events.push({ type: "beat", title: beat.title, text: beat.text });
+    remember(state, beat.title, beat.text);
+  }
+}
+
 export function actOf(clock) {
   return ACTS.findIndex((act) => clock < act.until);
 }
@@ -55,6 +120,9 @@ export function createStory() {
     reveal: 0,
     swellAt: null,
     nextId: 1,
+    chapter: null,
+    beat: 0,
+    journal: [],
   };
 }
 
@@ -151,7 +219,7 @@ const EVENTS = {
     when: (state, w) => w.waves > 2.5,
     start(state, ev) {
       ev.hitAt = state.seconds + 18;
-      ev.until = ev.hitAt + 0.5;
+      ev.until = ev.hitAt + 6; // stays a little so the sea can be seen running on astern
       log(state, "Lookout! A great sea is rising out of the dark ahead. Ease her down and get her head to it!", 3);
       sound(state, "bell", 92, FLOORS.upper);
     },
@@ -356,12 +424,14 @@ const EVENTS = {
     actions(state, player, ev) {
       if (!near(player, STORY_SPOTS.wireless, 1)) return [];
       const s = state.systems;
+      // Copy the signal letter by letter: strike as each one comes through clearly
+      const gauge = { period: 1.5, offset: ev.id * 0.29, zone: [0.38, 0.6] };
       return [{
-        id: `story-${ev.id}`, kind: "hold", enabled: s.power, progress: ev.progress,
-        label: "Take down the message", hint: s.power ? "Hold to copy it out" : "No power for the wireless set",
-        run(dt) {
-          ev.progress += dt / 6;
-          if (ev.progress < 1) return;
+        id: `story-${ev.id}`, kind: "timing", gauge, enabled: s.power, progress: ev.progress,
+        label: "Copy the signal", hint: s.power ? "Strike as the needle crosses the marked zone" : "No power for the wireless set",
+        run() {
+          strike(state, player, gauge, () => (ev.progress = Math.min(1, ev.progress + 0.2)), () => (ev.progress = Math.max(0, ev.progress - 0.05)));
+          if (ev.progress < 0.999) return;
           ev.done = true;
           ev.taken = true;
           const index = (state.story.count.wireless ?? 1) - 1;
@@ -464,7 +534,7 @@ const EVENTS = {
       const s = state.systems;
       const where = pick(state, COMPARTMENTS);
       let rate = (0.45 + random(state) * 0.4) * (0.5 + s.speed / 10);
-      const stopped = s.telegraph === "stop" && s.speed < 2;
+      const stopped = s.telegraph === "stop" && s.speed < 3;
       if (stopped) rate *= 0.35;
       const breach = addBreach(state, where.id, rate, "plating");
       state.events.push({ type: "sea", severity: stopped ? 5 : 9, beam: 0.5 });
@@ -660,7 +730,14 @@ export function startEvent(state, type, weather) {
   story.count[type] = (story.count[type] ?? 0) + 1;
   story.cooldown[type] = state.seconds + EVENTS[type].cooldown;
   story.active.push(ev);
+  const logged = state.log.length;
   EVENTS[type].start(state, ev, weather);
+  // The unexplained gets a heading of its own on screen and a line in the journal
+  const said = state.log.slice(logged).find((entry) => entry.severity >= 1);
+  if (OMENS[type] && said) {
+    state.events.push({ type: "beat", title: OMENS[type], text: said.text, omen: true });
+    remember(state, OMENS[type], said.text);
+  }
   if (ev.until === null && !EVENTS[type].actions && !EVENTS[type].step) ev.done = true;
   return ev;
 }
@@ -691,6 +768,7 @@ export function stepStory(state, dt, weather) {
     }
   }
   if (story.glimpse && state.seconds > story.glimpse.until) story.glimpse = null;
+  stepNarrative(state);
 
   const act = actOf(state.clock);
   if (act < 4) direct(state, act, weather);
@@ -787,10 +865,10 @@ storyHooks.alerts.push((state) => {
   if (!story) return list;
   for (const ev of story.active) {
     const alerts = EVENTS[ev.type].alerts?.(state, ev);
-    if (alerts) list.push(...alerts);
+    if (alerts) list.push(...alerts.map((a) => ({ ...a, guide: ev.type })));
   }
   if (story.swellAt !== null && story.swellAt !== undefined) {
-    list.push(alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her head to it (Wheelhouse)", STATIONS.wheel));
+    list.push({ guide: "swell", ...alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her head to it (Wheelhouse)", STATIONS.wheel) });
   }
   return list;
 });

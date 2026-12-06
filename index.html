@@ -18,6 +18,7 @@
           <div class="clock">
             <span id="clock-time">18:00</span>
             <span id="clock-watch">First dog watch</span>
+            <span id="objective"></span>
             <span id="crew-badge" hidden></span>
           </div>
           <div class="hud-buttons">
@@ -40,6 +41,8 @@
         <div id="net-banner" hidden></div>
         <div id="room-label" aria-live="polite"></div>
         <div id="subtitle" aria-live="polite"></div>
+        <div id="beat-card" aria-live="polite" hidden><small id="beat-title"></small><p id="beat-text"></p></div>
+        <div id="chapter-card" aria-hidden="true" hidden><span id="chapter-numeral"></span><h2 id="chapter-name"></h2><p id="chapter-text"></p></div>
 
         <div id="stick-zone" aria-hidden="true">
           <div id="stick-base"><div id="stick-knob"></div></div>
@@ -47,6 +50,14 @@
         <div id="choices"></div>
         <div id="action-hint"></div>
         <div id="carrying" hidden>Carrying shoring timber</div>
+        <div id="gauge" hidden aria-hidden="true"><div class="zone"></div><div class="needle"></div></div>
+        <div id="pointer" hidden aria-hidden="true"><span class="arrow">➤</span><span class="label"></span></div>
+        <aside id="guide" hidden>
+          <small>What to do</small>
+          <h3 id="guide-title"></h3>
+          <ol id="guide-steps"></ol>
+          <button id="guide-close">Got it <span class="action-key">G</span></button>
+        </aside>
         <div class="actions">
           <button id="lantern-button" class="action secondary" aria-label="Hang or take lantern">
             <span class="action-key">F</span><span class="action-label" id="lantern-label">Hang lantern</span>
@@ -92,6 +103,18 @@
         </div>
       </section>
 
+      <section id="briefing-screen" class="screen" hidden>
+        <div class="title-card briefing">
+          <p class="kicker">S.S. Merrow · 51° N, 31° W · 14 October 1924 · 18:00</p>
+          <h2>The night watch</h2>
+          <p>The Merrow is an old collier, eleven days out of Cardiff for Halifax with a hold full of coal and nineteen souls aboard.</p>
+          <p>Captain Harrow has kept to his cabin since noon, when she passed over the place where the <em>Calder Bay</em> went down with all hands in 1871. Before he locked his door he left the ship to you: the night watch.</p>
+          <p>Keep her afloat. Keep steam up and her head to the sea. Whatever knocks on the hull tonight, whatever you see in the water, bring her through to dawn.</p>
+          <p class="note">A/D walk · Shift run · W/S ladders · E work · 1–9 choose · F lantern · M ship's report. An arrow points to the worst trouble; the first time each kind turns up, a card tells you what to do.</p>
+          <div class="menu"><button id="briefing-go" class="menu-button main">Take the watch</button></div>
+        </div>
+      </section>
+
       <section id="pause-screen" class="screen" hidden>
         <div class="title-card small">
           <h2>Paused</h2>
@@ -129,6 +152,10 @@
               <h3>Ship's log</h3>
               <ul id="report-log"></ul>
             </div>
+            <div>
+              <h3>The night so far</h3>
+              <ul id="report-journal"></ul>
+            </div>
           </div>
         </div>
       </section>
@@ -139,6 +166,8 @@
           <h1 id="end-title"></h1>
           <p class="lede" id="end-reason"></p>
           <ul id="end-log"></ul>
+          <h3 class="end-journal-head">The night</h3>
+          <ul id="end-journal"></ul>
           <div class="menu">
             <button id="end-new" class="menu-button main">Begin a new watch</button>
           </div>

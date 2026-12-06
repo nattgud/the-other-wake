@@ -20,10 +20,10 @@ export const MAX_HUNG_LANTERNS = 12;
 export const VOYAGE_LENGTHS = { short: 45, standard: 90, long: 120 };
 const NIGHT_MINUTES = 760;
 
-const WALK_SPEED = 1.45;
-const RUN_SPEED = 2.9;
-const LADDER_SPEED = 1.05;
-const STAIR_SPEED = 1.35;
+const WALK_SPEED = 1.9;
+const RUN_SPEED = 4.8;
+const LADDER_SPEED = 1.5;
+const STAIR_SPEED = 2.1;
 const GRAB_RANGE = 0.75;
 const INTERACT_RANGE = 1.1;
 
@@ -173,12 +173,12 @@ function stepActions(state, player, input, dt) {
     player.selected = input.choose;
     const chosen = actions.find((action) => action.id === input.choose);
     input.choose = null;
-    if (chosen?.kind === "tap" && chosen.enabled) chosen.run(dt);
+    if ((chosen?.kind === "tap" || chosen?.kind === "timing") && chosen.enabled) chosen.run(dt);
   }
   const current = pickAction(player, actions);
   if (input.interact) {
     input.interact = false;
-    if (current?.kind === "tap" && current.enabled) current.run(dt);
+    if ((current?.kind === "tap" || current?.kind === "timing") && current.enabled) current.run(dt);
   }
   if (input.act && current?.kind === "hold" && current.enabled) {
     current.run(dt);
