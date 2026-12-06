@@ -522,3 +522,23 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
 #end-journal li { margin-bottom: 6px; }
 .end-journal-head { font: 13px Georgia, serif; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
 #alerts li.waiting { opacity: 0.6; animation: none; }
+
+/* The hour comes back: the picture drains, flashes white at the stroke, and the colour
+   seeps back in as the lights come on again stern to bow */
+body.rewinding #scene { animation: rewind 13s linear both; }
+@keyframes rewind {
+  0% { filter: none; }
+  21% { filter: grayscale(0.7) contrast(1.35) blur(0.6px); }
+  23% { filter: invert(1) grayscale(1) brightness(2.6); }
+  24.5% { filter: grayscale(1) brightness(0.15); }
+  45% { filter: grayscale(1) sepia(0.45) brightness(0.85); }
+  100% { filter: none; }
+}
+#clock-time.rewound {
+  color: #e8d9a8;
+  text-shadow: 0 0 10px rgba(232, 217, 168, 0.8);
+  animation: clock-shiver 0.12s steps(2) infinite;
+}
+@keyframes clock-shiver {
+  50% { transform: translateX(1px); opacity: 0.75; }
+}

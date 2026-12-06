@@ -3,6 +3,7 @@
 // exactly what is wrong, how bad it is, what caused it and how to put it right.
 import { FIXTURES, FLOORS, HATCHES, LAMPS, PORTHOLE_XS, ROOMS, getRoom, roomAt } from "./ship.js";
 import { clamp } from "./world.js";
+import { loopRecord } from "./loop.js";
 
 export const TELEGRAPH = [
   { id: "stop", label: "STOP", knots: 0 },
@@ -513,13 +514,16 @@ export function addBreach(state, compartmentId, rate, kind) {
   rate *= crewLoad(state) ** 0.25;
   const breach = { id: s.nextId++, comp: c.id, room: room.id, x: x0 + random(state) * Math.max(0, x1 - x0), y: room.y, rate, patch: 0, kind, at: state.seconds };
   s.breaches.push(breach);
+  loopRecord(state, "breaches", { comp: c.id, room: room.id, x: breach.x, y: breach.y, rate, kind });
   return breach;
 }
 
 export function startFire(state, roomId, intensity) {
   const s = state.systems;
-  if (!getRoom(roomId)) return;
+  const room = getRoom(roomId);
+  if (!room) return;
   s.fires[roomId] = Math.max(s.fires[roomId] ?? 0, intensity);
+  loopRecord(state, "fires", { room: roomId, intensity, x: (room.x0 + room.x1) / 2, y: room.y });
 }
 
 function stepFlooding(state, dt, weather, pumpFactor) {

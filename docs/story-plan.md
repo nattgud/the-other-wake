@@ -47,7 +47,7 @@ to the clock, so every night has them.
 | ~01:20 | III · The deep | **a hold torn open**: seal it off or lose the ship | strikes from below, the fouled screw |
 | ~01:55 | III · The deep | **the wet ones**: trails that lead to someone | most often through a sealed hold |
 | ~02:50 | III · The deep | **the light-drinkers come aboard** | boarders return while flooded holds remain |
-| 03:00–04:00 ×2 | III · The deep | **the hour that comes back** (to build) | |
+| 03:00–04:00 ×2 | III · The deep | **the hour that comes back** (built) | |
 | ~04:10 | IV · The calm | it goes by again, closer; the eye opens | fog, the bell, the wrong stars |
 | 05:45–06:40 | V · Dawn | **it rises**: a 200-second defence with rifles and the deck gun | limbs, charges, boarders |
 
@@ -95,7 +95,7 @@ Each ending is reached by doing something, not by picking it from a menu.
 In co-op, the man in the wet bunk has the host's face, and any player can make the
 choice at the bow.
 
-## The hour that comes back (point 6)
+## The hour that comes back (built)
 
 At 04:00 the ship's bell strikes, and every clock aboard shows 03:00 again. It happens
 once, and the rules are fixed and learnable:
@@ -119,20 +119,27 @@ once, and the rules are fixed and learnable:
 5. **The hull says what you did.** The Morse in the second hour describes the player's
    own first-hour actions back to them, e.g. 0320 BOW HOLD YOU WERE HERE.
 
-How to build it: record each player's position every half second and every fix they
-make between 03:00 and 04:00 (about 7,200 points per player, which is cheap). Record the
-started events with their clock times and parameters. At 04:00, rewind the clock and
-replay the event log. Spawn a path-following wet one per player that reads the
-recording; it uses the trail renderer that already exists.
+How it is built (src/game/loop.js): each player's position is recorded every second and every fix they
+make between 03:00 and 04:00, with every leak and fire that opens and every event that
+starts (with the dice it started on). At 04:00 the clock goes back, the hour's log is
+wiped, and the events replay with the same dice. Mended leaks reopen where they were
+unless that hold is shored. One echo wet one per player reads the recording; it can
+take no one for its first 25 seconds. The recording is kept in the save but left out of
+co-op snapshots.
+
+The moment itself: the lights gutter for three seconds while the HUD clock runs back
+from 04:00 to 03:00 and a bell swells backwards. Then a white flash, every lamp in the
+ship goes out, the camera shows her whole length, the bell strikes eight in the dark,
+and the lamps come back on one by one from the stern to the bow while the colour seeps
+back into the picture.
 
 ## Next set pieces to build (in rough order)
 
-1. **The hour that comes back.** Design above.
-2. **Endings: Given back and Ashore.** Design above. This needs the wet bunk, the man
+1. **Endings: Given back and Ashore.** Design above. This needs the wet bunk, the man
    who follows, the choice at the bow, the soundings plotted on the chart, and
    epilogues.
-3. **The Calder Bay.** A derelict ship from 1871 drifts alongside in the fog. The crew
+2. **The Calder Bay.** A derelict ship from 1871 drifts alongside in the fog. The crew
    can cross on a line to salvage powder, timber and the Calder Bay's log, which holds
    the strongest clue. It is not empty.
-4. **The boiler-room thing.** Something in the coal bunker that the trimmers must wall
+3. **The boiler-room thing.** Something in the coal bunker that the trimmers must wall
    off with coal. Rationing coal becomes a choice: steam, or the wall.

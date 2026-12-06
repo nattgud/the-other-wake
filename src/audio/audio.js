@@ -681,6 +681,26 @@ const SYNTHS = {
     tone(ctx, out, when, 23, duration, 0.6 * volume, "sine", 1);
     noiseBurst(ctx, system, out, when, duration, "lowpass", 220, 0.7, 0.6 * volume, 0.8);
   },
+  rewind(ctx, out, when, volume, system) {
+    // Played backwards: a bell and a sea that swell up out of nothing and stop dead
+    const swell = 3;
+    for (const [ratio, amp] of [[1, 0.2], [2.0, 0.12], [2.4, 0.1], [3.0, 0.07], [0.5, 0.1]]) tone(ctx, out, when, 520 * ratio, 0.03, amp * volume, "sine", swell);
+    noiseBurst(ctx, system, out, when, 0.03, "bandpass", 900, 0.7, 0.5 * volume, swell);
+    noiseBurst(ctx, system, out, when, 0.03, "lowpass", 220, 0.7, 0.6 * volume, swell);
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(48, when);
+    osc.frequency.exponentialRampToValueAtTime(1400, when + swell);
+    const low = ctx.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.value = 1800;
+    osc.connect(low).connect(envelope(ctx, out, when, swell, 0, 0.03, 0.12 * volume));
+    osc.start(when);
+    osc.stop(when + swell + 0.1);
+    // ...and the silence lands like a blow
+    tone(ctx, out, when + swell, 32, 1.6, 0.9 * volume, "sine", 0.004);
+    noiseBurst(ctx, system, out, when + swell, 0.5, "lowpass", 160, 0.8, 0.5 * volume, 0.003);
+  },
   scare(ctx, out, when, volume, system) {
     // A sting: a sudden shriek of bowed metal and a thud
     const osc = ctx.createOscillator();

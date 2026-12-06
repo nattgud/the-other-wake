@@ -31,6 +31,9 @@ function drinker(state, x, y, range = 6.5) {
 }
 const index = (lamp) => LAMPS.indexOf(lamp);
 
+// The hour comes back: seconds of guttering before every light in her goes out at once
+export const REWIND_CUT = 3;
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -56,6 +59,8 @@ export class Renderer {
     this.gunHitAt = -9;
     this.colossusFrames = 0;
     this.faceAt = -99;
+    // The hour that comes back: real seconds since the bell struck (see REWIND_* below)
+    this.rewindAt = -99;
     this.faceKind = 0;
     this.pull = 0;
     this.peer = 0;
@@ -124,6 +129,8 @@ export class Renderer {
     const goingBy = glimpse?.kind === "pass" && state.seconds - glimpse.from > 0.5 && state.seconds < glimpse.until - 1.5;
     // Before the flash, the camera rises to give the sky to the storm
     const skyward = glimpse?.kind === "colossus" && state.seconds > glimpse.from && state.seconds < glimpse.until;
+    // The hour comes back: the camera draws back to show the whole ship go dark and light again
+    const rewinding = this.rewindAge() < 11;
     const passing = glimpse?.kind === "shadow" && state.seconds - glimpse.from > 1.5 && state.seconds - glimpse.from < (glimpse.close ? 10 : 8);
     // At a porthole, look out and down into the sea
     const peering = me?.peering && me.mode === "walk";
@@ -133,7 +140,7 @@ export class Renderer {
     // When it charges her bow, draw back so the crew can see it coming
     const charging = state.story?.finale?.surge;
     if (wave && wave.toGo < 16 && wave.toGo > -4) pullTo = 1;
-    else if (goingBy || skyward) pullTo = 1;
+    else if (goingBy || skyward || rewinding) pullTo = 1;
     else if (charging && cine === 0) pullTo = 0.75;
     else if (peering) {
       pullTo = 0.8;
@@ -152,6 +159,9 @@ export class Renderer {
       if (goingBy) {
         target.x += (shipToWorld.transformPoint(new DOMPoint(48, 0)).x - target.x) * p;
         target.y += (-5 - target.y) * p;
+      } else if (rewinding) {
+        target.x += (shipToWorld.transformPoint(new DOMPoint(48, 0)).x - target.x) * p;
+        target.y += (4 - target.y) * p;
       } else if (skyward) {
         target.x += (shipToWorld.transformPoint(new DOMPoint(48, 0)).x - target.x) * p;
         target.y += (16 - target.y) * p;
@@ -354,9 +364,21 @@ export class Renderer {
     this.spray = this.spray.filter((drop) => drop.life > 0).slice(-400);
   }
 
+  rewindAge() {
+    return performance.now() / 1000 - this.rewindAt;
+  }
+
   lampOn(lamp, state, conditions) {
     const systems = state.systems;
     if (!systems.power || systems.lampsOut?.[lamp.id]) return false;
+    // The hour comes back: the lights gutter faster and faster, every one in her goes out
+    // at once, and then they come back on one by one from the stern to the bow
+    const rewind = this.rewindAge();
+    if (rewind >= 0 && rewind < 10) {
+      if (rewind < REWIND_CUT) {
+        if (hash(LAMPS.indexOf(lamp) * 13 + 5, Math.floor(rewind * 18)) < (rewind / REWIND_CUT) ** 2 * 0.9) return false;
+      } else if (rewind < REWIND_CUT + 1.4 + (lamp.x / 96) * 4.5) return false;
+    }
     // Electric lights stutter in heavy weather and brown out as steam falls.
     const storm = conditions.weather.rain * 0.6 + conditions.weather.waves * 0.06;
     const brownout = Math.max(0, (100 - systems.pressure) / 30);

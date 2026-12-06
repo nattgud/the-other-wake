@@ -184,3 +184,33 @@ test("the hull's Morse, taken down, foretells a strike that shoring can take", a
   assert.equal(state.systems.breaches.filter((b) => b.comp === foretold.comp).length, 0);
   assert.ok(state.systems.breaches.length >= before - 1);
 });
+
+test("the hour comes back: the clock rewinds, mended leaks reopen, and a wet one walks your path", async () => {
+  const { addBreach } = await import("../src/game/systems.js");
+  const { echoAt } = await import("../src/game/loop.js");
+  const { state, player } = voyage(6);
+  state.clock = 539.95;
+  const warp = (input = {}) => stepVoyage(state, 0.1, { local: input }, { timeWarp: 8 });
+  for (let i = 0; i < 40; i += 1) warp({ moveX: 1 });
+  assert.equal(state.loop.phase, "first");
+  const breach = addBreach(state, "hold2", 0.3, "rivets");
+  assert.ok(breach);
+  const opened = state.loop.breaches.at(-1);
+  state.systems.breaches.splice(state.systems.breaches.indexOf(breach), 1); // mended
+  while (state.loop.phase === "first") warp();
+  assert.equal(state.loop.phase, "second");
+  assert.ok(state.clock < 541, "every clock aboard says three");
+  assert.ok(state.log.every((e) => e.clock < 540.1), "the hour's log is blank");
+  const echo = state.boarders.find((b) => b.echo === "local");
+  assert.ok(echo, "something walks where you walked");
+  while (state.clock < opened.c + 0.2) warp();
+  assert.ok(state.systems.breaches.some((b) => b.room === opened.room && Math.abs(b.x - opened.x) < 0.01), "the leak is open again where it was");
+  if (!echo.seize) {
+    const at = echoAt(state.loop, "local", state.clock);
+    assert.ok(Math.abs(at.x - echo.x) < 0.5);
+  }
+  while (state.loop.phase === "second") warp();
+  assert.equal(state.loop.phase, "done");
+  assert.ok(!state.boarders.some((b) => b.echo));
+  assert.ok(state.clock >= 600 && state.clock < 602);
+});

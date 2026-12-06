@@ -5,6 +5,7 @@ import { FLOORS, HATCHES, getRoom } from "./ship.js";
 import { REVEAL_AT, clamp, formatClock } from "./world.js";
 import { FINALE_SECONDS, finaleTime, spawnBoarders, spawnWet } from "./combat.js";
 import { timeScale } from "./sim.js";
+import { loopRecord, stepLoop } from "./loop.js";
 import {
   COMPARTMENTS,
   HATCH_NAME,
@@ -1095,6 +1096,7 @@ export const EVENT_TYPES = Object.keys(EVENTS);
 
 export function startEvent(state, type, weather) {
   const story = state.story;
+  if (type !== "foretold" && type !== "signal") loopRecord(state, "events", { type, rng: state.systems.rng });
   const ev = { id: story.nextId++, type, started: state.seconds, until: null };
   story.count[type] = (story.count[type] ?? 0) + 1;
   story.cooldown[type] = state.seconds + EVENTS[type].cooldown;
@@ -1137,11 +1139,14 @@ export function stepStory(state, dt, weather) {
     }
   }
   if (story.glimpse && state.seconds > story.glimpse.until) story.glimpse = null;
+  // Before the chapter cards, so four o'clock is not announced on the stroke that turns it back to three
+  stepLoop(state, dt, weather, { startEvent, toMorse });
   stepNarrative(state);
   stepPeering(state, dt);
 
   const act = actOf(state.clock);
-  if (act < 4) direct(state, act, weather);
+  // In the hour that comes back, nothing new happens: only what happened before
+  if (act < 4 && state.loop?.phase !== "second") direct(state, act, weather);
   else stepReveal(state, weather);
 
   // Dread: the night's own weight, what has been seen, and the dawn

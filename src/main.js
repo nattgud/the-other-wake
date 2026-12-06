@@ -1,7 +1,7 @@
 import "./styles.css";
 import { loadAssets } from "./assets/assets.js";
 import { SoundSystem } from "./audio/audio.js";
-import { Renderer } from "./render/renderer.js";
+import { REWIND_CUT, Renderer } from "./render/renderer.js";
 import { MAX_CREW, addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, poseOf, removeWatchkeeper, setAway, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
 import { actionsFor, needleAt, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
@@ -674,7 +674,13 @@ function showSubtitle(text, seconds = 5) {
 
 function updateHud(dt) {
   const player = voyage.players[myId];
-  $("clock-time").textContent = formatClock(voyage.clock);
+  // The hour comes back: the clock face runs backwards from four to three
+  const rewind = renderer.rewindAge();
+  if (rewind >= 0 && rewind < REWIND_CUT) {
+    const u = rewind / REWIND_CUT;
+    $("clock-time").textContent = formatClock(600 - 60 * u * u);
+  } else $("clock-time").textContent = formatClock(voyage.clock);
+  $("clock-time").classList.toggle("rewound", rewind >= 0 && rewind < REWIND_CUT + 6);
   $("clock-watch").textContent = phaseName(voyage.clock);
   const objective = CHAPTERS[actOf(voyage.clock)]?.objective ?? "";
   if ($("objective").textContent !== objective) $("objective").textContent = objective;
@@ -905,7 +911,8 @@ function stepHost(dt) {
   snapshotTimer -= dt;
   if (snapshotTimer <= 0) {
     snapshotTimer = 1 / SNAPSHOT_RATE;
-    coop.sendState({ v: { ...voyage, events: [] }, ev: outbox });
+    // The recorded footsteps of the hour that comes back stay with the host: they are large
+    coop.sendState({ v: { ...voyage, events: [], loop: voyage.loop && { ...voyage.loop, paths: undefined } }, ev: outbox });
     outbox = [];
   }
 }
@@ -981,6 +988,20 @@ function playEvent(event) {
       else if (symbol === " ") t += unit * 2;
       else if (symbol === "/") t += unit * 4;
     }
+  }
+  if (event.type === "rewind") {
+    // The hour comes back. The lights gutter, the clock runs backwards, every lamp in her
+    // goes out at once; then the bell strikes eight in the dark and the lights come back
+    // on one by one, stern to bow, an hour ago.
+    renderer.rewindAt = performance.now() / 1000;
+    renderer.shake = Math.max(renderer.shake, 0.6);
+    sound.play("rewind", { volume: 1.1 });
+    for (let i = 0; i < 4; i += 1) sound.play("bell", { volume: 0.9, delay: REWIND_CUT + 1.2 + i * 2 });
+    setTimeout(() => { renderer.shake = Math.max(renderer.shake, 2); }, REWIND_CUT * 1000);
+    document.body.classList.remove("rewinding");
+    void document.body.offsetWidth;
+    document.body.classList.add("rewinding");
+    setTimeout(() => document.body.classList.remove("rewinding"), 13000);
   }
   if (event.type === "colossus") {
     renderer.colossusFrames = 3;

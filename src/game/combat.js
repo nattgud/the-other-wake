@@ -8,6 +8,7 @@
 import { CONNECTORS, FLOORS, HATCHES, LAMPS, ROOMS, connectorLength, connectorPoint, floorNameAt, getRoom, roomAt, walkableSpan } from "./ship.js";
 import { STATIONS, addBreach, compartmentAt, crewLoad, getCompartment, heavySea, log, random, seaLevelAt, storyHooks, strike } from "./systems.js";
 import { NIGHT_END, REVEAL_AT, clamp } from "./world.js";
+import { echoAt } from "./loop.js";
 
 export const ARMS = {
   locker: { x: 55.3, y: FLOORS.upper, where: "Captain's Quarters (arms locker)" },
@@ -22,6 +23,7 @@ const RIFLE_COOLDOWN = 1.1; // a bolt to work between shots
 const BOARDER_SPEED = 2.05; // a little faster than walking, much slower than running
 const BOARDER_CLIMB = 1.4;
 const SEIZE_RANGE = 0.65;
+const ECHO_GRACE = 25; // real seconds after the hour comes back before its echo can take anyone
 const DRAG_AFTER = 7;
 
 // How long the dawn takes, in real seconds, whatever the length of the night
@@ -307,6 +309,7 @@ function stepWet(state, b, dt) {
     }
     return;
   }
+  if (b.echo) return stepEcho(state, b);
   if (light && b.mode === "walk") {
     // It shrinks back from the light
     const floor = floorNameAt(b.y);
@@ -325,6 +328,38 @@ function stepWet(state, b, dt) {
     b.x = before;
     b.wander = b.x < 49 ? b.x - 6 : b.x + 6;
   }
+}
+
+// The hour that comes back: it walks where you walked an hour ago, to the minute,
+// and the light does not turn it aside. Be somewhere else.
+function stepEcho(state, b) {
+  const at = echoAt(state.loop, b.echo, state.clock);
+  if (!at) return;
+  const dx = at.x - b.x;
+  b.stride += Math.hypot(dx, at.y - b.y);
+  if (Math.abs(dx) > 0.005) b.facing = Math.sign(dx);
+  b.x = at.x;
+  b.y = at.y;
+  // While the ship is still coming back to itself, it only walks
+  if (state.seconds - b.born < ECHO_GRACE) return;
+  for (const player of Object.values(state.players)) {
+    if (!alive(player, state) || player.seized || player.mode !== "walk") continue;
+    if (Math.abs(player.x - b.x) < SEIZE_RANGE && Math.abs(player.y - b.y) < 0.6) {
+      seize(state, b, player);
+      state.events.push({ type: "look", player: player.id, text: "It is standing exactly where you stood an hour ago, and so are you. Cold water closes over your face. Hold E to tear free." });
+      return;
+    }
+  }
+}
+
+function seize(state, b, target) {
+  b.seize = target.id;
+  b.seizeT = 0;
+  target.seized = b.id;
+  target.struggle = 0;
+  target.working = null;
+  target.peering = null;
+  sound(state, "seize", b.x, b.y);
 }
 
 function targetOf(state, b) {
@@ -387,13 +422,7 @@ function stepHunter(state, b, dt, speed) {
   if (target && target.mode === "walk" && Math.abs(target.y - b.y) < 0.01 && target.x >= span.x0 - 0.5 && target.x <= span.x1 + 0.5) {
     goal = target.x;
     if (Math.abs(target.x - b.x) < SEIZE_RANGE && !target.seized) {
-      b.seize = target.id;
-      b.seizeT = 0;
-      target.seized = b.id;
-      target.struggle = 0;
-      target.working = null;
-      target.peering = null;
-      sound(state, "seize", b.x, b.y);
+      seize(state, b, target);
       state.events.push({ type: "look", player: target.id, text: b.kind === "wet" ? "Cold water closes over your face, out of nowhere. You are drowning. Hold E to tear free." : "It has you. Hold E to tear free, or shout for a rifle." });
       return;
     }
