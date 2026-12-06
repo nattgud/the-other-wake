@@ -2,6 +2,7 @@ import "./styles.css";
 import { loadAssets } from "./assets/assets.js";
 import { SoundSystem } from "./audio/audio.js";
 import { REWIND_CUT, Renderer } from "./render/renderer.js";
+import { ENDINGS } from "./game/endings.js";
 import { MAX_CREW, addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, poseOf, removeWatchkeeper, setAway, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
 import { actionsFor, needleAt, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
@@ -836,15 +837,26 @@ function escapeHtml(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-const END_TITLES = { sunk: "She Foundered", burnt: "Lost to Fire", taken: "Taken", survived: "Dawn", ashore: "Ashore" };
+const FOUND_KEY = "the-other-wake-endings";
+function endingsFound(type) {
+  let found = [];
+  try {
+    found = JSON.parse(localStorage.getItem(FOUND_KEY) ?? "[]");
+  } catch {}
+  if (type && ENDINGS[type] && !found.includes(type)) found.push(type);
+  localStorage.setItem(FOUND_KEY, JSON.stringify(found));
+  return found;
+}
 let endShown = false;
 function showEnd(override = null) {
   if (endShown) return;
   endShown = true;
   const outcome = override ?? voyage.outcome;
   $("end-time").textContent = `${formatClock(outcome.clock)} · S.S. Merrow`;
-  $("end-title").textContent = END_TITLES[outcome.type] ?? "The End";
+  $("end-title").textContent = ENDINGS[outcome.type]?.title ?? "The End";
   $("end-reason").textContent = outcome.reason;
+  const found = endingsFound(outcome.type);
+  $("end-found").textContent = `Endings found: ${found.length} of ${Object.keys(ENDINGS).length}`;
   $("end-log").innerHTML = voyage.log.filter((entry) => entry.severity >= 2).slice(-6)
     .map((entry) => `<li><time>${formatClock(entry.clock)}</time>${escapeHtml(entry.text)}</li>`).join("");
   $("end-journal").innerHTML = journalHtml(10);
@@ -880,7 +892,7 @@ function frame(now) {
     updatePointer();
     if (voyage.outcome) {
       mode = "ended";
-      const delay = voyage.outcome.type === "sunk" ? 9 : voyage.outcome.type === "survived" ? 7 : 3;
+      const delay = voyage.outcome.type === "sunk" ? 9 : voyage.outcome.type === "survived" || voyage.outcome.type === "twentytwo" ? 7 : 3;
       if ((voyage.outcome.age ?? 0) > delay) showEnd();
     }
     if (now - lastSave > 15000) {

@@ -157,7 +157,11 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1, predict = fal
   stepStory(state, dt, weather);
   stepCombat(state, dt, weather);
   if (!state.outcome && state.clock >= NIGHT_END) {
-    state.outcome = { type: "survived", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat." };
+    // Burn the twenty-third man away and the count comes out right, for once
+    const burnt = state.story?.man?.state === "burnt";
+    state.outcome = burnt
+      ? { type: "twentytwo", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat. In Halifax the mate counts the hands down the gangway: twenty-two. He counts again, and it is still twenty-two, and he laughs out loud on the quay." }
+      : { type: "survived", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat. In Halifax the mate counts the hands down the gangway: twenty-three. Nobody can say who the last one was, and by noon he is gone." };
     state.log.push({ clock: state.clock, text: "Full daylight. An empty sea, and she is still afloat.", severity: 0 });
   }
   stepShipMotion(state, dt, weather);

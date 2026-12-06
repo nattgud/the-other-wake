@@ -214,3 +214,73 @@ test("the hour comes back: the clock rewinds, mended leaks reopen, and a wet one
   assert.ok(!state.boarders.some((b) => b.echo));
   assert.ok(state.clock >= 600 && state.clock < 602);
 });
+
+function calm(seed) {
+  const v = voyage(seed);
+  v.state.clock = 610;
+  v.state.loop = { phase: "done" };
+  return v;
+}
+function hold(state, player, id, seconds) {
+  act(state, player, id);
+  for (let t = 0.1; t < seconds && !state.outcome; t += 0.1) {
+    const action = actionsFor(state, player).find((a) => a.id === id);
+    if (!action) break; // done
+    action.run(0.1);
+    stepVoyage(state, 0.1, {});
+  }
+}
+
+test("given back: the man in the wet bunk follows you to the bow, and you can push him in", async () => {
+  const { BUNK, BOW } = await import("../src/game/endings.js");
+  const { state, player } = calm(7);
+  Object.assign(player, { x: BUNK.x, y: BUNK.y, mode: "walk" });
+  act(state, player, "wet-bunk");
+  assert.equal(state.story.man.state, "follow");
+  // Up to the forecastle head and forward to the bow
+  player.y = BOW.y;
+  for (let x = 85; x <= BOW.x + 0.6; x += 0.1) {
+    player.x = x;
+    stepVoyage(state, 0.05, {});
+  }
+  assert.equal(state.story.man.state, "wait");
+  hold(state, player, "push-man", 2);
+  assert.equal(state.outcome?.type, "pushed");
+});
+
+test("twenty-two: burn him away with a lantern and the dawn counts true", async () => {
+  const { BUNK } = await import("../src/game/endings.js");
+  const { NIGHT_END } = await import("../src/game/world.js");
+  const { state, player } = calm(8);
+  Object.assign(player, { x: BUNK.x, y: BUNK.y, mode: "walk", carrying: true });
+  act(state, player, "wet-bunk");
+  hold(state, player, "burn-man", 4.5);
+  assert.equal(state.story.man.state, "burnt");
+  state.clock = NIGHT_END - 0.001;
+  stepVoyage(state, 0.1, {});
+  assert.equal(state.outcome?.type, "twentytwo");
+});
+
+test("ashore: read the bank, plot it, and run her onto it at full ahead", async () => {
+  const { CHART } = await import("../src/game/endings.js");
+  const { state, player } = calm(9);
+  Object.assign(player, { x: 52.4, y: CHART.y, mode: "walk" });
+  act(state, player, "look-sounder");
+  assert.ok(state.story.bankFound);
+  player.x = CHART.x;
+  hold(state, player, "plot-bank", 3.2);
+  assert.ok(state.story.bankRun);
+  for (let t = 0; t < 70 && !state.outcome; t += 0.1) {
+    Object.assign(state.systems, { telegraph: "full", speed: 10, heading: 0 });
+    stepVoyage(state, 0.1, {});
+  }
+  assert.equal(state.outcome?.type, "ashore");
+});
+
+test("adrift: in the calm the boat can be lowered and the ship left", async () => {
+  const { BOAT } = await import("../src/game/endings.js");
+  const { state, player } = calm(10);
+  Object.assign(player, { x: BOAT.x, y: BOAT.y, mode: "walk" });
+  hold(state, player, "abandon", 5.5);
+  assert.equal(state.outcome?.type, "adrift");
+});

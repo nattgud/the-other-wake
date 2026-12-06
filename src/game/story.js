@@ -6,6 +6,7 @@ import { REVEAL_AT, clamp, formatClock } from "./world.js";
 import { FINALE_SECONDS, finaleTime, spawnBoarders, spawnWet } from "./combat.js";
 import { timeScale } from "./sim.js";
 import { loopRecord, stepLoop } from "./loop.js";
+import { bankReading, endingActions, endingAlerts, stepEndings } from "./endings.js";
 import {
   COMPARTMENTS,
   HATCH_NAME,
@@ -65,6 +66,8 @@ const BEATS = [
   { at: 425, title: "The log", text: "The ship's log has a new entry in the captain's hand, written after he went missing: 'It is not following us. We are being brought.'" },
   { at: 470, title: "The rhythm", text: "The knocking has a rhythm now. The wireless operator listens, goes pale, and writes it down: it is the Merrow's own call sign." },
   { at: 560, title: "Soundings", text: "The lead finds bottom at forty fathoms where the chart says two thousand. Then, while they watch the line, the bottom moves." },
+  { at: 602, title: "The wet bunk", text: "There is a bunk in the fo'c'sle that has been wet all night. The hands give it a wide berth. Nobody can say whose it is, and the blanket on it is shaped like a man lying very still." },
+  { at: 606, title: "The bottom", text: "The second mate swears the echo sounder has found a real bottom ahead, shoaling: a bank that is on no chart. Too shallow, he says, for anything the size of what is following her." },
   { at: 610, title: "The stars", text: "The fog parts overhead for a minute. The stars are there, and none of them are the right ones." },
   { at: 650, title: "The breath", text: "In the flat calm every soul aboard hears it at once: one long, slow breath, from everywhere and nowhere." },
 ];
@@ -1143,6 +1146,7 @@ export function stepStory(state, dt, weather) {
   stepLoop(state, dt, weather, { startEvent, toMorse });
   stepNarrative(state);
   stepPeering(state, dt);
+  stepEndings(state, dt);
 
   const act = actOf(state.clock);
   // In the hour that comes back, nothing new happens: only what happened before
@@ -1256,6 +1260,9 @@ function stepReveal(state, weather) {
 // ───────────────────────────── hooks ─────────────────────────────
 // Replace rather than add, so reloading this module never registers twice
 storyHooks.actions.length = 0;
+storyHooks.endings = [endingActions];
+storyHooks.endingAlerts = [endingAlerts];
+storyHooks.sounder = bankReading;
 storyHooks.alerts.length = 0;
 storyHooks.actions.push((state, player) => {
   const list = [];

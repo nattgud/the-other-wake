@@ -745,6 +745,7 @@ export function actionsFor(state, player) {
   // The night's own trouble
   for (const hook of storyHooks.actions) list.push(...hook(state, player));
   for (const hook of storyHooks.combat ?? []) list.push(...hook(state, player));
+  for (const hook of storyHooks.endings ?? []) list.push(...hook(state, player));
 
   // Stations
   if (at(STATIONS.wheel)) {
@@ -1016,6 +1017,9 @@ function describeFixture(state, fixture) {
       return `The gauge reads ${Math.round(s.pressure)} pounds. Furnaces ${s.furnaces.map((f) => `${Math.round(f * 100)}%`).join(" · ")}. ${Math.floor(s.coalPile)} shovels of coal on the plates.`;
     case "sounder": {
       const depth = soundingDepth(state);
+      // In the calm it finds a real bottom: the bank
+      const bank = depth === null ? storyHooks.sounder?.(state) : null;
+      if (bank) return bank;
       if (depth === null) return "The neon lamp spins round the dial and never flashes: no bottom. Two miles of open water under her keel.";
       if (depth > 40) return `A flash at ${Math.round(depth)} fathoms. The chart gives two thousand. Whatever it is, it is coming up from very deep.`;
       if (depth > 8) return `The lamp flashes at ${Math.round(depth)} fathoms, again and again. Something wide is under her, keeping pace. You will know when it rises.`;
@@ -1144,6 +1148,7 @@ export function shipReport(state) {
   }
   for (const hook of storyHooks.alerts) alerts.push(...hook(state));
   for (const hook of storyHooks.combatAlerts ?? []) alerts.push(...hook(state));
+  for (const hook of storyHooks.endingAlerts ?? []) alerts.push(...hook(state));
   alerts.sort((a, b) => b.severity - a.severity);
   return alerts;
 }

@@ -70,30 +70,28 @@ The player is never told this. They piece it together from clues spread across t
 - **The Calder Bay's log**, if they board her: her crew list, with one name crossed
   out and written in again in a different hand.
 
-### Endings
+### Endings (built: src/game/endings.js)
 
-Each ending is reached by doing something, not by picking it from a menu.
+Each ending is reached by doing one clear thing, not by picking it from a menu. All the
+new ones open in the calm (04:00, after the hour that came back), and each is signposted
+by a beat, an alert and a guide card. The end screen counts the endings found (9 in all).
 
-1. **Dawn** (built): hold it off until the sun is up. The Merrow limps into Halifax.
-   The epilogue counts twenty-three men down the gangway. It got ashore.
-2. **Ashore:** all night the echo sounder has been finding a bank that is not on the
-   chart. Whoever reads the soundings plots it on the chart table. With enough
-   soundings plotted, at dawn the crew can drive her at full speed onto the bank
-   instead of fighting. It cannot follow into the shallows. The ship is lost, and the
-   crew is saved in the boats. It is a hard choice: it needs the engine, the heading
-   and the soundings all night, and it means giving up the ship.
-3. **Given back:** with the clues pieced together, the player finds the wet bunk in the
-   fo'c'sle and the man in it. He has their face. In the calm (IV), he follows the
-   player without a word, leaving wet prints. Led to the bow, he waits. Then the player chooses:
-   - **Push him in.** It takes him, and no dawn rising comes, only a flat grey sea.
-     The epilogue: in Halifax, the player's body is found drowned in their own bunk. It
-     is not clear which one of them got off the ship.
-   - **Go yourself.** The player steps off the bow. The ship is spared. The epilogue
-     is a letter home in the player's handwriting, written in Halifax a week later.
-4. **Failures** (built): she founders, burns, or is taken.
+1. **Dawn:** hold it off until the sun is up. In Halifax the mate counts twenty-three
+   down the gangway. It got ashore.
+2. **Twenty-Two:** burn the man from the wet bunk away with a lantern (hold it to his
+   face for 4 s), then survive the dawn. The count comes out right.
+3. **The Grey Sea (given back, push):** pull back the blanket on the wet bunk in the
+   fo'c'sle. The man there has your face and follows a step behind. Lead him to the bow
+   and push him in. No dawn rising; you are found drowned in a dry bunk in Halifax.
+4. **The Letter Home (given back, go yourself):** at the bow, step off instead. A letter
+   in your hand reaches home a week later.
+5. **Ashore:** in the calm the echo sounder finds a bank. Plot it on the chart table,
+   then FULL AHEAD with her bow to the sea for 60 s. She is lost; the crew is saved.
+6. **Adrift:** lower the boat on the boat deck (in the calm, or any time she is going
+   down). Picked up three days later; the count is twenty-three, or twenty-two.
+7. **Failures:** she founders, burns, or is taken.
 
-In co-op, the man in the wet bunk has the host's face, and any player can make the
-choice at the bow.
+In co-op the man has the face of whoever uncovered him, and anyone can choose at the bow.
 
 ## The hour that comes back (built)
 
@@ -135,11 +133,8 @@ back into the picture.
 
 ## Next set pieces to build (in rough order)
 
-1. **Endings: Given back and Ashore.** Design above. This needs the wet bunk, the man
-   who follows, the choice at the bow, the soundings plotted on the chart, and
-   epilogues.
-2. **The Calder Bay.** A derelict ship from 1871 drifts alongside in the fog. The crew
+1. **The Calder Bay.** A derelict ship from 1871 drifts alongside in the fog. The crew
    can cross on a line to salvage powder, timber and the Calder Bay's log, which holds
    the strongest clue. It is not empty.
-3. **The boiler-room thing.** Something in the coal bunker that the trimmers must wall
+2. **The boiler-room thing.** Something in the coal bunker that the trimmers must wall
    off with coal. Rationing coal becomes a choice: steam, or the wall.

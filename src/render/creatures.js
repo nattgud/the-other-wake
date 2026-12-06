@@ -90,7 +90,7 @@ const TRAIL_LIFE = 50;
 const STEP = 0.55;
 
 function surfaceOf(b, n) {
-  if (b.mode === "climb") return "floor";
+  if (b.mode === "climb" || b.floorOnly) return "floor";
   const r = hash(b.id, Math.floor(n / 4));
   return r < 0.42 ? "floor" : r < 0.66 ? "wall" : "ceiling";
 }
@@ -103,9 +103,20 @@ function markAt(b, surface) {
 }
 
 // Lay down new marks and forget old ones. Call once a frame.
+const MAN_ID = -23;
+const manSeen = { stride: 0, at: -9 };
+
+// The man from the wet bunk walks like one of the crew, so his prints only go on the floor
+function walkers(state) {
+  const list = (state.boarders ?? []).filter((b) => b.kind === "wet");
+  const man = state.story?.man;
+  if (man && (man.state === "follow" || man.state === "wait")) list.push({ id: MAN_ID, x: man.x, y: man.y, stride: man.stride, mode: "walk", floorOnly: true });
+  return list;
+}
+
 function updateTrails(state, time) {
-  for (const b of state.boarders ?? []) {
-    if (b.kind !== "wet") continue;
+  const alive = walkers(state);
+  for (const b of alive) {
     let t = trails.get(b.id);
     if (!t) trails.set(b.id, (t = { n: Math.floor(b.stride / STEP), marks: [] }));
     const n = Math.floor(b.stride / STEP);
@@ -119,7 +130,7 @@ function updateTrails(state, time) {
   }
   for (const [id, t] of trails) {
     t.marks = t.marks.filter((m) => time - m.at < TRAIL_LIFE && m.at <= time + 1);
-    if (!t.marks.length && !state.boarders?.some((b) => b.id === id)) trails.delete(id);
+    if (!t.marks.length && !alive.some((b) => b.id === id)) trails.delete(id);
   }
 }
 
@@ -195,6 +206,24 @@ function drawDrips(ctx, x, top, seed, time, alpha, count) {
 function FLOORS_BELOW(x, y) {
   const room = roomAt(x, y - 0.1);
   return room ? room.y : y - 2;
+}
+
+// The man from the wet bunk: one of the crew to look at, with your face, soaked to the bone
+export function drawMan(ctx, state, time, drawWatchkeeper) {
+  const man = state.story?.man;
+  if (!man || (man.state !== "follow" && man.state !== "wait")) return;
+  if (manSeen.stride !== man.stride) Object.assign(manSeen, { stride: man.stride, at: time });
+  const moving = man.state === "follow" && time - manSeen.at < 0.25;
+  ctx.save();
+  ctx.globalAlpha = 0.92;
+  drawWatchkeeper(ctx, { x: man.x, y: man.y, facing: man.facing, mode: "walk", stride: man.stride, moving, running: false, colour: man.colour, carrying: false }, time);
+  ctx.restore();
+  // Darkened with sea water, and it runs off him
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 30, 40, 0.35)";
+  ctx.fillRect(man.x - 0.22, man.y + 0.05, 0.44, 1.7);
+  ctx.restore();
+  drawDrips(ctx, man.x, man.y + 1.2, 23, time, 0.55, 3);
 }
 
 export function drawWetTrails(ctx, state, time) {

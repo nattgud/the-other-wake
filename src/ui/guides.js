@@ -19,6 +19,23 @@ export const GUIDES = {
       "So far it has always told the truth.",
     ],
   },
+  bunk: {
+    title: "The wet bunk",
+    steps: [
+      "Something has signed on with the crew. Pull back the blanket on the wet bunk in the fo'c'sle.",
+      "He follows you, a step behind. Lead him up to the bow, and choose there: push him in, or go in his place.",
+      "Or hold a lantern to his face until he steams away, and then hold on until dawn.",
+    ],
+  },
+  bank: {
+    title: "The bank",
+    steps: [
+      "In the calm the echo sounder in the chart room finds a bank that no chart shows. Read it.",
+      "Plot it on the chart table, then ring FULL AHEAD and keep her bow to the sea for a minute.",
+      "She will run aground and be lost, but it cannot follow into shallow water.",
+      "Or lower the boat on the boat deck and leave her to it.",
+    ],
+  },
   foretold: {
     title: "Foretold",
     steps: [
