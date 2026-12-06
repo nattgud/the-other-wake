@@ -1,0 +1,11 @@
+{
+  "_readme": "Map asset keys to files in this folder (public/assets). Anything left out is drawn or synthesised by the game. See README.md in this folder for every key.",
+  "images": {
+  },
+  "music": {
+  },
+  "ambience": {
+  },
+  "sounds": {
+  }
+}

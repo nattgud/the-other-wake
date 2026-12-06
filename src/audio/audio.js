@@ -1,0 +1,368 @@
+// Sound. Every layer and effect is synthesised with Web Audio unless a file is
+// provided in /assets/manifest.json (see public/assets/README.md).
+import { customAudio, customAudioOptions } from "../assets/assets.js";
+
+const METAL_FLOORS = new Set(["engine", "engine-upper", "stokehold", "boiler-top", "tunnel", "bunker", "casing", "steering", "hold", "store", "forepeak"]);
+
+export class SoundSystem {
+  constructor() {
+    this.ctx = null;
+    this.volumes = { master: 0.85, music: 0.6, effects: 0.9 };
+    this.buffers = new Map();
+    this.music = { key: null, element: null, fading: [] };
+    this.lastStep = 0;
+    this.creakTimer = 2;
+  }
+
+  // Must be called from a user gesture.
+  async start() {
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") await this.ctx.resume();
+      return;
+    }
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+    this.master = ctx.createGain();
+    this.master.gain.value = this.volumes.master;
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -16;
+    compressor.ratio.value = 4;
+    this.master.connect(compressor).connect(ctx.destination);
+    this.sfx = ctx.createGain();
+    this.sfx.gain.value = this.volumes.effects;
+    this.sfx.connect(this.master);
+    this.ambience = ctx.createGain();
+    this.ambience.gain.value = this.volumes.effects;
+    this.ambience.connect(this.master);
+    this.noise = makeNoise(ctx, 4);
+    this.brown = makeBrownNoise(ctx, 6);
+    await this.buildLayers();
+  }
+
+  async buildLayers() {
+    const ctx = this.ctx;
+    const layer = async (name, fallbackBuffer, filterType, frequency, q = 0.7) => {
+      const urls = customAudio("ambience", name);
+      const custom = urls.length ? await this.loadBuffer(urls[0]) : null;
+      const source = ctx.createBufferSource();
+      source.buffer = custom ?? fallbackBuffer;
+      source.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = custom ? "lowpass" : filterType;
+      filter.frequency.value = custom ? 20000 : frequency;
+      filter.Q.value = q;
+      const muffle = ctx.createBiquadFilter();
+      muffle.type = "lowpass";
+      muffle.frequency.value = 18000;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(filter).connect(muffle).connect(gain).connect(this.ambience);
+      source.start(0, Math.random() * (source.buffer.duration - 0.1));
+      const volume = customAudioOptions("ambience", name).volume ?? 1;
+      return { source, filter, muffle, gain, custom: Boolean(custom), volume };
+    };
+    this.layers = {
+      wind: await layer("wind", this.noise, "bandpass", 500, 0.8),
+      gust: await layer("wind-gust", this.noise, "bandpass", 900, 7),
+      sea: await layer("sea", this.brown, "lowpass", 420),
+      rain: await layer("rain", this.noise, "highpass", 1800),
+      engine: await layer("engine", makeEngineCycle(ctx), "lowpass", 1400),
+      hull: await layer("hull", this.brown, "lowpass", 90),
+    };
+  }
+
+  async loadBuffer(url) {
+    if (this.buffers.has(url)) return this.buffers.get(url);
+    const promise = fetch(url)
+      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(response.status))))
+      .then((data) => this.ctx.decodeAudioData(data))
+      .catch((error) => {
+        console.warn(`[audio] Could not load ${url}; using the synthesised sound.`, error);
+        return null;
+      });
+    this.buffers.set(url, promise);
+    return promise;
+  }
+
+  setVolume(kind, value) {
+    this.volumes[kind] = value;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (kind === "master") this.master.gain.setTargetAtTime(value, now, 0.05);
+    if (kind === "effects") {
+      this.sfx.gain.setTargetAtTime(value, now, 0.05);
+      this.ambience.gain.setTargetAtTime(value, now, 0.05);
+    }
+    if (kind === "music" && this.music.element) this.music.element.volume = value * (this.music.trackVolume ?? 1);
+  }
+
+  // Called every frame with what the listener can hear.
+  update(listener, conditions, ship, dt) {
+    if (!this.ctx || !this.layers) return;
+    const now = this.ctx.currentTime;
+    const { weather } = conditions;
+    const L = this.layers;
+    const outdoors = listener.outdoors ? 1 : 0;
+    const set = (param, value, time = 0.25) => param.setTargetAtTime(value, now, time);
+    const exposure = outdoors ? 1 : listener.underDeck ? 0.12 : 0.3;
+    const muffle = outdoors ? 16000 : listener.underDeck ? 380 : 900;
+
+    set(L.wind.gain.gain, Math.min(0.7, (weather.wind / 25) ** 1.5 * 0.55 * exposure + 0.01) * L.wind.volume);
+    if (!L.wind.custom) set(L.wind.filter.frequency, 280 + weather.wind * 28);
+    set(L.wind.muffle.frequency, muffle);
+    const gustiness = Math.max(0, Math.sin(now * 0.37) + Math.sin(now * 0.91 + 1) - 0.6);
+    set(L.gust.gain.gain, (weather.wind / 25) ** 2 * 0.12 * gustiness * exposure * L.gust.volume, 0.5);
+    if (!L.gust.custom) set(L.gust.filter.frequency, 600 + weather.wind * 35 + Math.sin(now * 1.3) * 120, 0.4);
+    set(L.gust.muffle.frequency, muffle);
+
+    const surge = Math.min(1, Math.abs(ship.heaveVel) * 0.6 + Math.abs(ship.pitchVel) * 8);
+    set(L.sea.gain.gain, (0.06 + weather.waves * 0.05 + surge * 0.15) * (listener.underDeck ? 0.8 : 1) * L.sea.volume, 0.3);
+    if (!L.sea.custom) set(L.sea.filter.frequency, 260 + weather.waves * 80 + surge * 300);
+    set(L.sea.muffle.frequency, listener.underDeck ? 260 : outdoors ? 16000 : 1200);
+
+    const rainExposure = outdoors ? 1 : listener.underDeck ? 0.05 : 0.35;
+    set(L.rain.gain.gain, weather.rain * 0.3 * rainExposure * L.rain.volume);
+    set(L.rain.muffle.frequency, outdoors ? 16000 : 700);
+
+    const engineNear = 1 / (1 + (listener.engineDistance / 7) ** 2);
+    set(L.engine.gain.gain, (0.05 + engineNear * 0.5) * L.engine.volume);
+    set(L.engine.muffle.frequency, 300 + engineNear * 6000);
+
+    const strain = Math.min(1, Math.abs(ship.pitchVel) * 10 + weather.waves * 0.08);
+    set(L.hull.gain.gain, (listener.underDeck ? 0.25 : 0.08) * strain * L.hull.volume);
+
+    // Creaks and groans of the hull working in a seaway
+    this.creakTimer -= dt * (0.25 + strain * 1.6);
+    if (this.creakTimer <= 0) {
+      this.creakTimer = 1.5 + Math.random() * 5;
+      this.play("creak", { volume: (listener.outdoors ? 0.3 : 0.7) * (0.4 + strain) });
+    }
+  }
+
+  footstep(room) {
+    this.play(METAL_FLOORS.has(room?.kind) ? "footstep-metal" : "footstep-wood", { volume: 0.5 });
+  }
+
+  async play(name, { volume = 1, delay = 0, distance = 0 } = {}) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const when = ctx.currentTime + delay;
+    const urls = customAudio("sounds", name);
+    if (urls.length) {
+      const buffer = await this.loadBuffer(urls[Math.floor(Math.random() * urls.length)]);
+      if (buffer) {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        const gain = ctx.createGain();
+        gain.gain.value = volume * (customAudioOptions("sounds", name).volume ?? 1);
+        source.connect(gain).connect(this.sfx);
+        source.start(when);
+        return;
+      }
+    }
+    const synth = SYNTHS[name];
+    if (synth) synth(ctx, this.sfx, when, volume, this, distance);
+  }
+
+  // Cross-fade to a music cue if the player supplied one for it.
+  setMusic(key) {
+    if (this.music.key === key) return;
+    this.music.key = key;
+    const url = key ? customAudio("music", key)[0] : null;
+    const previous = this.music.element;
+    if (previous) fadeElement(previous, 0, 3000, () => previous.pause());
+    this.music.element = null;
+    if (!url) return;
+    const element = new Audio(url);
+    element.loop = true;
+    element.volume = 0;
+    this.music.trackVolume = customAudioOptions("music", key).volume ?? 1;
+    element.play().catch(() => {});
+    fadeElement(element, this.volumes.music * this.music.trackVolume, 3000);
+    this.music.element = element;
+  }
+}
+
+function fadeElement(element, to, ms, done) {
+  const from = element.volume;
+  const start = performance.now();
+  const tick = () => {
+    const u = Math.min(1, (performance.now() - start) / ms);
+    element.volume = Math.max(0, Math.min(1, from + (to - from) * u));
+    if (u < 1) requestAnimationFrame(tick);
+    else done?.();
+  };
+  tick();
+}
+
+function makeNoise(ctx, seconds) {
+  const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+  return buffer;
+}
+
+function makeBrownNoise(ctx, seconds) {
+  const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+    data[i] = last * 3.5;
+  }
+  return buffer;
+}
+
+// One revolution of a triple-expansion engine at 72 rpm: six beats, clank and hiss.
+function makeEngineCycle(ctx) {
+  const seconds = 60 / 72;
+  const rate = ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, Math.round(rate * seconds), rate);
+  const data = buffer.getChannelData(0);
+  const beats = 6;
+  for (let b = 0; b < beats; b += 1) {
+    const start = Math.round((b / beats) * data.length);
+    const accent = b % 2 === 0 ? 1 : 0.65;
+    for (let i = 0; i < rate * 0.12 && start + i < data.length; i += 1) {
+      const t = i / rate;
+      const env = Math.exp(-t * 32);
+      data[start + i] += Math.sin(2 * Math.PI * 48 * t) * env * 0.8 * accent;
+      data[start + i] += (Math.random() * 2 - 1) * Math.exp(-t * 90) * 0.18 * accent;
+    }
+    // Valve clack
+    const clack = start + Math.round(rate * 0.05);
+    for (let i = 0; i < rate * 0.02 && clack + i < data.length; i += 1) {
+      const t = i / rate;
+      data[clack + i] += Math.sin(2 * Math.PI * 1300 * t) * Math.exp(-t * 300) * 0.12;
+    }
+  }
+  for (let i = 0; i < data.length; i += 1) data[i] += (Math.random() * 2 - 1) * 0.025;
+  return buffer;
+}
+
+function envelope(ctx, destination, when, attack, hold, release, peak) {
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, when);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), when + attack);
+  gain.gain.setValueAtTime(Math.max(0.0002, peak), when + attack + hold);
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + attack + hold + release);
+  gain.connect(destination);
+  return gain;
+}
+
+function noiseBurst(ctx, system, destination, when, duration, type, frequency, q, peak, attack = 0.002) {
+  const source = ctx.createBufferSource();
+  source.buffer = system.noise;
+  const filter = ctx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.value = frequency;
+  filter.Q.value = q;
+  const gain = envelope(ctx, destination, when, attack, 0, duration, peak);
+  source.connect(filter).connect(gain);
+  source.start(when, Math.random() * 3);
+  source.stop(when + attack + duration + 0.05);
+  return filter;
+}
+
+function tone(ctx, destination, when, frequency, duration, peak, type = "sine", attack = 0.003) {
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.value = frequency;
+  const gain = envelope(ctx, destination, when, attack, 0, duration, peak);
+  osc.connect(gain);
+  osc.start(when);
+  osc.stop(when + attack + duration + 0.05);
+  return osc;
+}
+
+const SYNTHS = {
+  "footstep-metal"(ctx, out, when, volume, system) {
+    noiseBurst(ctx, system, out, when, 0.07, "bandpass", 2400 + Math.random() * 600, 2, 0.25 * volume);
+    tone(ctx, out, when, 180 + Math.random() * 40, 0.06, 0.2 * volume);
+  },
+  "footstep-wood"(ctx, out, when, volume, system) {
+    noiseBurst(ctx, system, out, when, 0.09, "lowpass", 700 + Math.random() * 200, 0.8, 0.35 * volume);
+    tone(ctx, out, when, 110 + Math.random() * 20, 0.08, 0.18 * volume);
+  },
+  ladder(ctx, out, when, volume, system) {
+    tone(ctx, out, when, 820 + Math.random() * 60, 0.18, 0.06 * volume, "triangle");
+    tone(ctx, out, when, 1240 + Math.random() * 80, 0.12, 0.04 * volume);
+    noiseBurst(ctx, system, out, when, 0.04, "bandpass", 3000, 3, 0.12 * volume);
+  },
+  "lantern-hang"(ctx, out, when, volume, system) {
+    tone(ctx, out, when, 1900, 0.25, 0.05 * volume, "triangle");
+    tone(ctx, out, when + 0.07, 2600, 0.2, 0.03 * volume);
+    noiseBurst(ctx, system, out, when, 0.05, "highpass", 3000, 1, 0.08 * volume);
+  },
+  "lantern-take"(ctx, out, when, volume, system) {
+    tone(ctx, out, when, 1500, 0.2, 0.05 * volume, "triangle");
+    noiseBurst(ctx, system, out, when, 0.06, "bandpass", 2500, 2, 0.08 * volume);
+  },
+  bell(ctx, out, when, volume) {
+    const f = 520;
+    for (const [ratio, amp, decay] of [[1, 0.25, 3.5], [2.0, 0.14, 2.5], [2.4, 0.12, 2.2], [3.0, 0.08, 1.6], [4.2, 0.06, 1.0], [0.5, 0.08, 4]]) {
+      tone(ctx, out, when, f * ratio, decay, amp * volume);
+      tone(ctx, out, when + 0.9, f * ratio, decay, amp * volume * 0.9);
+    }
+  },
+  whistle(ctx, out, when, volume, system) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 1600;
+    const gain = envelope(ctx, out, when, 0.25, 2.2, 0.8, 0.12 * volume);
+    filter.connect(gain);
+    for (const f of [182, 228, 273]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(f * 0.94, when);
+      osc.frequency.linearRampToValueAtTime(f, when + 0.3);
+      osc.connect(filter);
+      osc.start(when);
+      osc.stop(when + 3.4);
+    }
+    noiseBurst(ctx, system, out, when, 3.0, "bandpass", 2000, 1.5, 0.05 * volume, 0.2);
+  },
+  thunder(ctx, out, when, volume, system, distance) {
+    const filter = noiseBurst(ctx, system, out, when, 4 + distance * 2, "lowpass", 260 - distance * 140, 0.6, 0.9 * volume * (1.15 - distance), 0.05 + distance * 0.3);
+    filter.frequency.setValueAtTime(600 - distance * 300, when);
+    filter.frequency.exponentialRampToValueAtTime(70, when + 4);
+    const crack = noiseBurst(ctx, system, out, when, 0.6, "lowpass", 1800, 0.5, 0.3 * volume * (1 - distance));
+    crack.frequency.exponentialRampToValueAtTime(200, when + 0.6);
+  },
+  creak(ctx, out, when, volume, system) {
+    // Stick-slip creak: a buzzy tone chopped by a fast tremolo, through a resonant band
+    const duration = 0.4 + Math.random() * 1.1;
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    const base = 55 + Math.random() * 60;
+    osc.frequency.setValueAtTime(base, when);
+    osc.frequency.linearRampToValueAtTime(base * (0.7 + Math.random() * 0.8), when + duration);
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 350 + Math.random() * 700;
+    band.Q.value = 9;
+    const chop = ctx.createGain();
+    const lfo = ctx.createOscillator();
+    lfo.type = "square";
+    lfo.frequency.value = 18 + Math.random() * 30;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.5;
+    lfo.connect(lfoGain).connect(chop.gain);
+    chop.gain.value = 0.5;
+    const gain = envelope(ctx, out, when, 0.12, duration * 0.5, duration * 0.5, 0.11 * volume);
+    osc.connect(band).connect(chop).connect(gain);
+    osc.start(when);
+    lfo.start(when);
+    osc.stop(when + duration + 0.3);
+    lfo.stop(when + duration + 0.3);
+  },
+  "wave-hit"(ctx, out, when, volume, system) {
+    tone(ctx, out, when, 42, 0.6, 0.5 * volume);
+    noiseBurst(ctx, system, out, when + 0.05, 1.4, "lowpass", 1200, 0.5, 0.35 * volume, 0.04);
+  },
+  ui(ctx, out, when, volume) {
+    tone(ctx, out, when, 660, 0.08, 0.05 * volume, "triangle");
+  },
+};

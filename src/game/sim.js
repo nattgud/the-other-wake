@@ -1,0 +1,324 @@
+import {
+  CONNECTORS,
+  FIXTURES,
+  FLOORS,
+  PLAYER_RADIUS,
+  connectorLength,
+  connectorPoint,
+  floorNameAt,
+  getRoom,
+  roomAt,
+  roomContaining,
+  walkableSpan,
+} from "./ship.js";
+import { clamp, getSky, getWeather, lightningFlash, lightningStrikesBetween, seaHeight } from "./world.js";
+
+export const SAVE_VERSION = 10;
+export const MAX_HUNG_LANTERNS = 12;
+
+// Real minutes the whole night takes, by setting. The ship's clock runs 18:00 → 06:40.
+export const VOYAGE_LENGTHS = { short: 45, standard: 90, long: 120 };
+const NIGHT_MINUTES = 760;
+
+const WALK_SPEED = 1.45;
+const RUN_SPEED = 2.9;
+const LADDER_SPEED = 1.05;
+const STAIR_SPEED = 1.35;
+const GRAB_RANGE = 0.75;
+const INTERACT_RANGE = 1.1;
+
+export function createVoyage({ seed = (Math.random() * 2 ** 31) | 0, length = "standard", startMinutes = 0 } = {}) {
+  return {
+    version: SAVE_VERSION,
+    seed,
+    length,
+    seconds: 0,
+    clock: startMinutes,
+    ship: { pitch: 0, pitchVel: 0, heave: 0, heaveVel: 0, roll: 0, rollVel: 0 },
+    players: {},
+    lanterns: [],
+    log: [{ clock: startMinutes, text: "The evening watch begins. The glass is falling." }],
+    events: [],
+  };
+}
+
+export function addWatchkeeper(state, id, name = "Watchkeeper") {
+  if (state.players[id]) return state.players[id];
+  const index = Object.keys(state.players).length;
+  const player = {
+    id,
+    name,
+    x: 57.6 - index * 0.9,
+    y: FLOORS.bridge,
+    vx: 0,
+    facing: 1,
+    mode: "walk",
+    connector: null,
+    t: 0,
+    carrying: true,
+    stride: 0,
+    room: "wheelhouse",
+    looking: null,
+  };
+  state.players[id] = player;
+  return player;
+}
+
+export function timeScale(state) {
+  return NIGHT_MINUTES / (VOYAGE_LENGTHS[state.length] ?? VOYAGE_LENGTHS.standard);
+}
+
+export function getConditions(state) {
+  const weather = getWeather(state.clock, state.seed);
+  weather.lightning = lightningFlash(state.seconds, state.seed, weather.rain);
+  return { weather, sky: getSky(state.clock, weather) };
+}
+
+// One fixed simulation step. inputs: { [playerId]: { moveX, moveY, run, interact, lantern } }
+// Edge-triggered inputs (interact, lantern) are consumed here.
+export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1 } = {}) {
+  dt = clamp(dt, 0, 0.1);
+  if (dt === 0) return state;
+  const previousSeconds = state.seconds;
+  state.seconds += dt;
+  state.clock = Math.min(NIGHT_MINUTES, state.clock + (dt * timeScale(state) * timeWarp) / 60);
+
+  const weather = getWeather(state.clock, state.seed);
+  stepShipMotion(state, dt, weather);
+  for (const strike of lightningStrikesBetween(previousSeconds, state.seconds, state.seed, weather.rain)) {
+    state.events.push({ type: "lightning", distance: strike.distance });
+  }
+
+  for (const player of Object.values(state.players)) {
+    const input = inputs[player.id] ?? {};
+    stepPlayer(state, player, input, dt);
+    if (input.interact) {
+      input.interact = false;
+      interact(state, player);
+    }
+    if (input.lantern) {
+      input.lantern = false;
+      handleLantern(state, player);
+    }
+  }
+  return state;
+}
+
+function stepShipMotion(state, dt, weather) {
+  const ship = state.ship;
+  const t = state.seconds;
+  const stern = seaHeight(10, t, weather.waves);
+  const mid = seaHeight(48, t, weather.waves);
+  const bow = seaHeight(86, t, weather.waves);
+  const targetPitch = Math.atan2(bow - stern, 76);
+  const targetHeave = (stern + mid * 2 + bow) / 4;
+  // A heavy ship answers the sea late: damped springs with ~6 s and ~4 s periods.
+  const wPitch = (2 * Math.PI) / 6.2;
+  const wHeave = (2 * Math.PI) / 4.2;
+  ship.pitchVel += (wPitch * wPitch * (targetPitch - ship.pitch) - 2 * 0.32 * wPitch * ship.pitchVel) * dt;
+  ship.pitch += ship.pitchVel * dt;
+  ship.heaveVel += (wHeave * wHeave * (targetHeave - ship.heave) - 2 * 0.4 * wHeave * ship.heaveVel) * dt;
+  ship.heave += ship.heaveVel * dt;
+  // Rolling is out of the plane of view; it is felt through stagger, creaks and swinging lamps.
+  const rollTarget = weather.waves * 0.045 * Math.sin(t * 0.57 + 0.8) * (0.7 + 0.3 * Math.sin(t * 0.13));
+  const wRoll = (2 * Math.PI) / 11;
+  ship.rollVel += (wRoll * wRoll * (rollTarget - ship.roll) - 2 * 0.12 * wRoll * ship.rollVel) * dt;
+  ship.roll += ship.rollVel * dt;
+}
+
+function stepPlayer(state, player, input, dt) {
+  const moveX = clamp(Number(input.moveX) || 0, -1, 1);
+  const moveY = clamp(Number(input.moveY) || 0, -1, 1);
+  if (player.mode === "climb") {
+    stepClimb(player, moveX, moveY, dt);
+  } else {
+    stepWalk(state, player, moveX, moveY, Boolean(input.run), dt);
+  }
+  const room = player.mode === "climb" ? roomContaining(player.x, player.y + 0.3) : roomAt(player.x, player.y);
+  if (room) player.room = room.id;
+  if (player.looking && Math.abs(player.looking.x - player.x) > INTERACT_RANGE * 1.6) player.looking = null;
+}
+
+function stepWalk(state, player, moveX, moveY, run, dt) {
+  const floor = floorNameAt(player.y);
+  if (!floor) {
+    // Should not happen; recover by dropping to the nearest floor below.
+    const below = Object.values(FLOORS).filter((y) => y <= player.y).sort((a, b) => b - a)[0] ?? FLOORS.tank;
+    player.y = below;
+    return;
+  }
+
+  if (Math.abs(moveY) > 0.45) {
+    const connector = findConnector(player, moveY > 0 ? 1 : -1);
+    if (connector) {
+      player.mode = "climb";
+      player.connector = connector.id;
+      player.t = moveY > 0 ? 0 : 1;
+      player.vx = 0;
+      const point = connectorPoint(connector, player.t);
+      player.x = point.x;
+      return;
+    }
+  }
+
+  const pitch = state.ship.pitch;
+  const roll = state.ship.roll;
+  const speed = run ? RUN_SPEED : WALK_SPEED;
+  const slope = -Math.sin(pitch);
+  const moving = Math.abs(moveX) > 0.08;
+  // Uphill is slower, downhill a little faster; standing still you brace but still creep.
+  const uphill = moving && Math.sign(moveX) !== Math.sign(slope) ? 1 - Math.min(0.45, Math.abs(slope) * 4) : 1;
+  const target = moveX * speed * uphill + slope * (moving ? 2.4 : 1.4) + roll * (moving ? 0.6 : 0.25);
+  player.vx += (target - player.vx) * Math.min(1, dt * (moving ? 7 : 10));
+  const span = walkableSpan(floor, player.x);
+  const nextX = player.x + player.vx * dt;
+  if (span) {
+    player.x = clamp(nextX, span.x0, span.x1);
+    if (player.x !== nextX) player.vx = 0;
+  } else {
+    player.x = nextX;
+  }
+  if (moving) player.facing = Math.sign(moveX);
+  player.stride += Math.abs(player.vx) * dt;
+}
+
+function findConnector(player, direction) {
+  let best = null;
+  let bestDistance = GRAB_RANGE;
+  for (const connector of CONNECTORS) {
+    const end = direction > 0 ? connector.bottom : connector.top;
+    if (Math.abs(end.y - player.y) > 0.01) continue;
+    const distance = Math.abs(end.x - player.x);
+    if (distance < bestDistance) {
+      best = connector;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+function stepClimb(player, moveX, moveY, dt) {
+  const connector = CONNECTORS.find((entry) => entry.id === player.connector);
+  if (!connector) {
+    player.mode = "walk";
+    return;
+  }
+  const length = connectorLength(connector);
+  const speed = connector.kind === "stairs" ? STAIR_SPEED : LADDER_SPEED;
+  const direction = Math.abs(moveY) > 0.3 ? Math.sign(moveY) : 0;
+
+  // Stepping off sideways near either end.
+  if (direction === 0 && Math.abs(moveX) > 0.5) {
+    if (player.t * length < 0.35) return leaveConnector(player, connector, 0);
+    if ((1 - player.t) * length < 0.35) return leaveConnector(player, connector, 1);
+  }
+
+  player.t += (direction * speed * dt) / length;
+  player.stride += Math.abs(direction * speed * dt);
+  if (player.t >= 1) {
+    const next = CONNECTORS.find((entry) => entry !== connector && samePoint(entry.bottom, connector.top));
+    if (next && direction > 0) {
+      player.connector = next.id;
+      player.t = 0;
+    } else {
+      return leaveConnector(player, connector, 1);
+    }
+  } else if (player.t <= 0) {
+    const previous = CONNECTORS.find((entry) => entry !== connector && samePoint(entry.top, connector.bottom));
+    if (previous && direction < 0) {
+      player.connector = previous.id;
+      player.t = 1;
+    } else {
+      return leaveConnector(player, connector, 0);
+    }
+  }
+  const active = CONNECTORS.find((entry) => entry.id === player.connector);
+  const point = connectorPoint(active, player.t);
+  player.x = point.x;
+  player.y = point.y;
+  if (active.kind === "stairs" && direction !== 0) {
+    player.facing = Math.sign(active.top.x - active.bottom.x) * direction || player.facing;
+  }
+}
+
+function leaveConnector(player, connector, end) {
+  const point = end === 1 ? connector.top : connector.bottom;
+  player.mode = "walk";
+  player.connector = null;
+  player.x = point.x;
+  player.y = point.y;
+  player.vx = 0;
+}
+
+function samePoint(a, b) {
+  return Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
+}
+
+export function nearbyFixture(player) {
+  if (player.mode !== "walk") return null;
+  let best = null;
+  for (const fixture of FIXTURES) {
+    const room = getRoom(fixture.room);
+    if (!room || Math.abs(room.y - player.y) > 0.01) continue;
+    const distance = Math.abs(fixture.x - player.x);
+    if (distance <= INTERACT_RANGE && (!best || distance < Math.abs(best.x - player.x))) best = fixture;
+  }
+  return best;
+}
+
+export function nearbyLantern(state, player) {
+  if (player.mode !== "walk") return -1;
+  let bestIndex = -1;
+  let bestDistance = INTERACT_RANGE;
+  state.lanterns.forEach((lantern, index) => {
+    if (Math.abs(lantern.y - player.y) > 0.01) return;
+    const distance = Math.abs(lantern.x - player.x);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = index;
+    }
+  });
+  return bestIndex;
+}
+
+function interact(state, player) {
+  const fixture = nearbyFixture(player);
+  if (!fixture) return;
+  player.looking = { id: fixture.id, x: fixture.x };
+  state.events.push({ type: "look", player: player.id, text: fixture.look, fixture: fixture.id });
+  if (fixture.sound) state.events.push({ type: "sound", name: fixture.sound, x: fixture.x, y: player.y });
+}
+
+function handleLantern(state, player) {
+  if (player.mode !== "walk") return;
+  if (player.carrying) {
+    if (state.lanterns.length >= MAX_HUNG_LANTERNS) return;
+    const room = roomAt(player.x, player.y);
+    state.lanterns.push({ x: player.x, y: player.y, room: room?.id ?? null, hungAt: state.seconds });
+    player.carrying = false;
+    state.events.push({ type: "sound", name: "lantern-hang", x: player.x, y: player.y });
+    return;
+  }
+  const index = nearbyLantern(state, player);
+  if (index >= 0) {
+    state.lanterns.splice(index, 1);
+    player.carrying = true;
+    state.events.push({ type: "sound", name: "lantern-take", x: player.x, y: player.y });
+  } else {
+    state.events.push({ type: "look", player: player.id, text: "Your lantern is hanging elsewhere. Go back for it, or find another." });
+  }
+}
+
+export function drainEvents(state) {
+  const events = state.events;
+  state.events = [];
+  return events;
+}
+
+export function isValidVoyage(value) {
+  return value && value.version === SAVE_VERSION && Number.isFinite(value.seconds) && Number.isFinite(value.clock) &&
+    value.ship && Number.isFinite(value.ship.pitch) && value.players && typeof value.players === "object" &&
+    Array.isArray(value.lanterns) && Array.isArray(value.log);
+}
+
+export { PLAYER_RADIUS };

@@ -1,418 +1,363 @@
 import "./styles.css";
-import { addPlayer, createGame, getNearbyLantern, getNearestTask, MAX_ACTIVE_TASKS, MAX_PLACED_LANTERNS, migrateSavedGame, stepGame } from "./game/simulation.js";
-import { getCanvasActionAtPointer, getShipTargetAtPointer, prepareCanvas, renderScene } from "./game/renderer.js";
-import { CoOpClient } from "./net/coop-client.js";
+import { loadAssets } from "./assets/assets.js";
+import { SoundSystem } from "./audio/audio.js";
+import { Renderer } from "./render/renderer.js";
+import { addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyFixture, nearbyLantern, stepVoyage } from "./game/sim.js";
+import { getRoom } from "./game/ship.js";
+import { formatClock, phaseName, REVEAL_AT } from "./game/world.js";
 
-const canvas = document.getElementById("scene");
-const textEntry = document.getElementById("canvas-text-entry");
-const context = prepareCanvas(canvas);
-const playerId = getPlayerId();
-const defaultServer = `${location.protocol === "https:" ? "wss" : "ws"}://${location.hostname}:8787/ws`;
-let game = readSavedGame() ?? createGame(playerId);
-const localInput = { left: false, right: false, up: false, down: false, interact: false };
-const remoteInputs = Object.create(null);
-let savedRoom = readSavedRoom();
-const ui = {
-  running: false,
-  resumeAvailable: game.elapsed > 0,
-  coopOpen: false,
-  activeField: null,
-  serverAddress: savedRoom?.serverUrl ?? defaultServer,
-  joinCodeInput: "",
-  joinCode: savedRoom?.code ?? "SOLO",
-  networkRole: "",
-  connectionStatus: "Solo voyage · no server needed",
-  playerId,
-  toast: "",
-  toastUntil: 0,
-};
+const SAVE_KEY = "the-other-wake-voyage-v10";
+const SETTINGS_KEY = "the-other-wake-settings";
+const PLAYER_ID = "local";
 
-let lastFrame = 0;
+const $ = (id) => document.getElementById(id);
+const canvas = $("scene");
+const renderer = new Renderer(canvas);
+const sound = new SoundSystem();
+
+const settings = { master: 0.85, music: 0.6, effects: 0.9, zoom: 1, length: "standard", ...readJSON(SETTINGS_KEY) };
+renderer.setZoom(settings.zoom);
+for (const kind of ["master", "music", "effects"]) sound.volumes[kind] = settings[kind];
+$("length-select").value = settings.length;
+
+// A calm evening voyage plays behind the title screen.
+let voyage = createVoyage({ seed: 1924, length: settings.length });
+addWatchkeeper(voyage, PLAYER_ID);
+voyage.players[PLAYER_ID].x = 31;
+voyage.players[PLAYER_ID].y = 2.6;
+let mode = "title"; // title | playing | paused
+let lastFrame = performance.now();
 let lastSave = 0;
-let lastBroadcast = 0;
-let lastInputSend = 0;
-let lastSeenLog = game.log.length;
-let pendingLanternToggle = false;
-let pendingLanternPlacement = false;
-let pendingLanternRemoval = false;
-let pendingMoveTo = null;
-let pendingChoice = null;
-let pressedAction = "";
+let lastRoom = null;
+let lastStride = 0;
+let subtitleTimer = 0;
+let roomTimer = 0;
 
-const network = new CoOpClient(playerId, {
-  onStatus: (message) => { ui.connectionStatus = message; },
-  onRoom: (code, role) => {
-    ui.networkRole = role;
-    ui.joinCode = code;
-    ui.joinCodeInput = "";
-    savedRoom = { code, role, serverUrl: ui.serverAddress.trim() };
-    try {
-      localStorage.setItem("the-other-wake-room", JSON.stringify(savedRoom));
-    } catch (error) {
-      showToast(`Could not save co-op reconnect details: ${error.message}`);
-    }
-    showToast(`Share join code ${code} and the server address with your watchkeeper.`);
-  },
-  onPeerJoined: (id) => {
-    addPlayer(game, id);
-    remoteInputs[id] = blankInput();
-    showToast("A second watchkeeper is aboard.");
-  },
-  onState: (state) => {
-    if (ui.networkRole !== "guest" || !isValidGame(state)) return;
-    game = state;
-    lastSeenLog = game.log.length;
-  },
-  onRemoteInput: (id, input) => {
-    if (ui.networkRole === "host" && isValidInput(input)) remoteInputs[id] = input;
-  },
-  onPeerLeft: (id) => {
-    if (ui.networkRole === "host" && remoteInputs[id]) remoteInputs[id] = blankInput();
-  },
-  onError: (message) => showToast(message),
+const input = { moveX: 0, moveY: 0, run: false, interact: false, lantern: false };
+const keys = new Set();
+const stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 };
+
+// ───────────── menus ─────────────
+const saved = readJSON(SAVE_KEY);
+if (isValidVoyage(saved) && saved.players?.[PLAYER_ID]) $("continue-button").hidden = false;
+
+$("begin-button").addEventListener("click", () => startVoyage(false));
+$("continue-button").addEventListener("click", () => startVoyage(true));
+$("length-select").addEventListener("change", (event) => {
+  settings.length = event.target.value;
+  saveSettings();
 });
-
-function getPlayerId() {
-  let id = localStorage.getItem("the-other-wake-player-id");
-  if (!id) {
-    id = globalThis.crypto?.randomUUID?.() ?? `watch-${Math.random().toString(36).slice(2, 12)}`;
-    localStorage.setItem("the-other-wake-player-id", id);
-  }
-  return id;
+$("pause-button").addEventListener("click", () => setPaused(true));
+$("resume-button").addEventListener("click", () => setPaused(false));
+$("quit-button").addEventListener("click", () => {
+  saveVoyage();
+  location.reload();
+});
+for (const kind of ["master", "music", "effects"]) {
+  const slider = $(`vol-${kind}`);
+  slider.value = settings[kind];
+  slider.addEventListener("input", () => {
+    settings[kind] = Number(slider.value);
+    sound.setVolume(kind, settings[kind]);
+    saveSettings();
+  });
 }
+$("zoom-in").addEventListener("click", () => zoomBy(1.2));
+$("zoom-out").addEventListener("click", () => zoomBy(1 / 1.2));
 
-function blankInput() {
-  return { left: false, right: false, up: false, down: false, interact: false, placeLantern: false, removeLantern: false, chooseOption: null };
-}
-
-function readSavedGame() {
-  const raw = localStorage.getItem("the-other-wake-save");
-  if (!raw) return null;
-  try {
-    const saved = migrateSavedGame(JSON.parse(raw));
-    return isValidGame(saved) ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-function readSavedRoom() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("the-other-wake-room") ?? "null");
-    if (saved && /^[A-Z0-9]{6}$/.test(saved.code) && ["host", "guest"].includes(saved.role) && /^wss?:\/\//i.test(saved.serverUrl)) {
-      return saved;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function isValidTaskChoice(choice) {
-  return choice === undefined || choice === null ||
-    (typeof choice.prompt === "string" && typeof choice.markerText === "string" &&
-      Array.isArray(choice.options) && choice.options.length === 2 &&
-      choice.options.every((option) => typeof option.buttonLabel === "string" &&
-        typeof option.compactLabel === "string" &&
-        typeof option.taskLabel === "string" && typeof option.detail === "string" &&
-        Number.isFinite(option.required) && option.required > 0 &&
-        ["hold", "sequence", "timed-taps"].includes(option.interaction) &&
-        option.outcome && typeof option.outcome === "object"));
-}
-
-function isValidGame(value) {
-  return value?.version === 3 && Number.isFinite(value.elapsed) && Array.isArray(value.players) &&
-    Number.isFinite(value.fuel) && value.fuel >= 0 && value.fuel <= 100 &&
-    ["bow-on", "ride-swell"].includes(value.courseMode) &&
-    Number.isFinite(value.ballastTrim) && value.ballastTrim >= -0.6 && value.ballastTrim <= 0.6 &&
-    typeof value.pumpActive === "boolean" &&
-    Array.isArray(value.lanterns) && value.lanterns.length <= MAX_PLACED_LANTERNS &&
-    value.lanterns.every((lantern) => Number.isFinite(lantern.x) && lantern.x >= 0.08 && lantern.x <= 0.92 &&
-      Number.isInteger(lantern.y) && lantern.y >= 0 && lantern.y <= 2) &&
-    value.players.length > 0 && value.players.length <= 2 &&
-    value.players.every((player) => typeof player.id === "string" && Number.isFinite(player.x) && player.x >= 0 && player.x <= 1 &&
-      Number.isFinite(player.y) && player.y >= 0 && player.y <= 2 && typeof player.lantern === "boolean" &&
-      (player.climbLock === undefined || [-1, 0, 1].includes(player.climbLock)) &&
-      (player.target === null || (player.target && Number.isFinite(player.target.x) && player.target.x >= 0 && player.target.x <= 1 &&
-        Number.isFinite(player.target.y) && player.target.y >= 0 && player.target.y <= 2 &&
-        Number.isFinite(player.target.stairX) && player.target.stairX >= 0 && player.target.stairX <= 1))) &&
-    Array.isArray(value.tasks) && value.tasks.length <= MAX_ACTIVE_TASKS &&
-    value.tasks.every((task) => typeof task.id === "string" && Number.isFinite(task.x) && task.x >= 0 && task.x <= 1 &&
-      Number.isFinite(task.y) && task.y >= 0 && task.y <= 2 && Number.isFinite(task.progress) && task.progress >= 0 &&
-      Number.isFinite(task.required) && task.required > 0 && isValidTaskChoice(task.choice) &&
-      (task.selectedChoice === undefined || task.selectedChoice === 0 || task.selectedChoice === 1)) &&
-    Array.isArray(value.log) && value.log.length <= 16;
-}
-
-function isValidInput(value) {
-  return value && ["left", "right", "up", "down", "interact", "toggleLantern", "placeLantern", "removeLantern"].every((key) => value[key] === undefined || typeof value[key] === "boolean") &&
-    (value.chooseOption === undefined || value.chooseOption === null || value.chooseOption === 0 || value.chooseOption === 1) &&
-    (value.moveTo === undefined || value.moveTo === null ||
-      (Number.isFinite(value.moveTo.x) && value.moveTo.x >= 0 && value.moveTo.x <= 1 &&
-       Number.isFinite(value.moveTo.y) && value.moveTo.y >= 0 && value.moveTo.y <= 2));
-}
-
-function saveGame(notify = true) {
-  try {
-    game.savedAt = new Date().toISOString();
-    localStorage.setItem("the-other-wake-save", JSON.stringify(game));
-    ui.resumeAvailable = true;
-    if (notify) showToast("Voyage saved. Resume it from this device.");
-  } catch (error) {
-    showToast(`Could not save this voyage: ${error.message}`);
-  }
-}
-
-function beginVoyage(resume) {
-  if (!resume) {
-    game = createGame(playerId);
-    network.disconnect();
-    localStorage.removeItem("the-other-wake-room");
-    savedRoom = null;
-    ui.networkRole = "";
-    ui.joinCode = "SOLO";
+async function startVoyage(resume) {
+  await sound.start();
+  sound.play("ui");
+  const stored = readJSON(SAVE_KEY);
+  if (resume && isValidVoyage(stored)) {
+    voyage = stored;
   } else {
-    const ownPlayer = game.players.find((player) => player.id === playerId);
-    if (!ownPlayer) game.players[0].id = playerId;
+    voyage = createVoyage({ length: settings.length });
+    addWatchkeeper(voyage, PLAYER_ID);
+    showSubtitle("Evening. The glass is falling and the swell is getting up from the west. Keep the watch until dawn.", 7);
   }
-  ui.running = true;
-  ui.resumeAvailable = false;
-  ui.activeField = null;
-  lastSeenLog = game.log.length;
-  showToast(game.log.at(-1) ?? "The watch is yours.");
-  saveGame(false);
-  if (resume && savedRoom) network.resume(savedRoom.serverUrl, savedRoom.code, savedRoom.role);
+  voyage.events = [];
+  mode = "playing";
+  $("title-screen").hidden = true;
+  $("hud").hidden = false;
+  lastRoom = null;
+  canvas.focus();
+  saveVoyage();
 }
 
-function showToast(message) {
-  ui.toast = message;
-  ui.toastUntil = performance.now() + 4200;
+function setPaused(paused) {
+  if (mode === "title") return;
+  mode = paused ? "paused" : "playing";
+  $("pause-screen").hidden = !paused;
+  if (paused) saveVoyage();
+  sound.play("ui");
 }
 
-function requestMoveTo(x, y) {
-  pendingMoveTo = { x, y };
+function zoomBy(factor) {
+  renderer.setZoom(renderer.zoom * factor);
+  settings.zoom = renderer.zoom;
+  saveSettings();
 }
 
-function requestLanternPlacement() {
-  const player = game.players.find((entry) => entry.id === playerId);
-  if (!player) return;
-  const deck = Math.round(player.y);
-  if (Math.abs(player.y - deck) > 0.015) {
-    showToast("Reach a deck before placing a lantern.");
+// ───────────── keyboard ─────────────
+const KEY_MAP = {
+  KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
+  KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
+  ShiftLeft: "run", ShiftRight: "run", KeyT: "warp",
+};
+addEventListener("keydown", (event) => {
+  if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
+  if (event.code === "Escape" || event.code === "KeyP") {
+    if (mode !== "title") setPaused(mode === "playing");
     return;
   }
-  if (game.lanterns.length >= MAX_PLACED_LANTERNS) {
-    showToast("No spare lanterns remain.");
-    return;
+  if (KEY_MAP[event.code]) {
+    keys.add(KEY_MAP[event.code]);
+    event.preventDefault();
   }
-  if (game.lanterns.some((lantern) => lantern.y === deck && Math.abs(lantern.x - player.x) < 0.12)) {
-    showToast("A lantern is already lit nearby.");
-    return;
+  if (event.repeat) return;
+  if (event.code === "KeyE" || event.code === "Space" || event.code === "Enter") {
+    input.interact = true;
+    event.preventDefault();
   }
-  pendingLanternPlacement = true;
-  showToast("Lantern placed. Its light will stay here.");
-}
+  if (event.code === "KeyF") input.lantern = true;
+  if (event.code === "Equal" || event.code === "NumpadAdd") zoomBy(1.2);
+  if (event.code === "Minus" || event.code === "NumpadSubtract") zoomBy(1 / 1.2);
+});
+addEventListener("keyup", (event) => {
+  if (KEY_MAP[event.code]) keys.delete(KEY_MAP[event.code]);
+});
+addEventListener("blur", () => {
+  keys.clear();
+  stick.id = null;
+});
+canvas.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  zoomBy(Math.exp(-event.deltaY * 0.0012));
+}, { passive: false });
 
-function requestLanternRemoval() {
-  const player = game.players.find((entry) => entry.id === playerId);
-  if (!player || !getNearbyLantern(game, player)) {
-    showToast("Move close to a placed lantern to remove it.");
-    return;
+// ───────────── touch: floating stick, pinch zoom ─────────────
+const stickZone = $("stick-zone");
+const stickBase = $("stick-base");
+const stickKnob = $("stick-knob");
+const STICK_RADIUS = 52;
+stickZone.addEventListener("pointerdown", (event) => {
+  if (stick.id !== null) return;
+  stick.id = event.pointerId;
+  stick.x = event.clientX;
+  stick.y = event.clientY;
+  stick.dx = 0;
+  stick.dy = 0;
+  stickBase.style.left = `${event.clientX}px`;
+  stickBase.style.top = `${event.clientY - stickZone.getBoundingClientRect().top}px`;
+  stickBase.classList.add("active");
+  stickZone.setPointerCapture(event.pointerId);
+});
+stickZone.addEventListener("pointermove", (event) => {
+  if (event.pointerId !== stick.id) return;
+  let dx = event.clientX - stick.x;
+  let dy = event.clientY - stick.y;
+  const length = Math.hypot(dx, dy);
+  if (length > STICK_RADIUS) {
+    dx = (dx / length) * STICK_RADIUS;
+    dy = (dy / length) * STICK_RADIUS;
   }
-  pendingLanternRemoval = true;
-  showToast("Lantern removed.");
-}
+  stick.dx = dx / STICK_RADIUS;
+  stick.dy = dy / STICK_RADIUS;
+  stickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+});
+const endStick = (event) => {
+  if (event.pointerId !== stick.id) return;
+  stick.id = null;
+  stick.dx = 0;
+  stick.dy = 0;
+  stickKnob.style.transform = "";
+  stickBase.classList.remove("active");
+};
+stickZone.addEventListener("pointerup", endStick);
+stickZone.addEventListener("pointercancel", endStick);
 
-function joinCoop() {
-  const code = ui.joinCodeInput.trim().toUpperCase();
-  if (!/^[A-Z0-9]{6}$/.test(code)) {
-    ui.connectionStatus = "Enter the six-character code shared by the host.";
-    return;
-  }
-  ui.activeField = null;
-  textEntry.blur();
-  if (!ui.running) beginVoyage(game.elapsed > 0);
-  network.join(ui.serverAddress.trim(), code);
-}
-
-function hostCoop() {
-  ui.activeField = null;
-  textEntry.blur();
-  if (!ui.running) beginVoyage(game.elapsed > 0);
-  network.host(ui.serverAddress.trim(), game);
-}
-
-function focusCanvasField(field) {
-  ui.activeField = field;
-  textEntry.value = field === "server" ? ui.serverAddress : ui.joinCodeInput;
-  textEntry.maxLength = field === "code" ? 6 : 240;
-  textEntry.focus({ preventScroll: true });
-}
-
-function handleAction(action) {
-  if (action === "start") beginVoyage(false);
-  else if (action === "resume") beginVoyage(true);
-  else if (action === "open-coop") ui.coopOpen = true;
-  else if (action === "close-coop") {
-    ui.coopOpen = false;
-    ui.activeField = null;
-    textEntry.blur();
-  } else if (action === "server-field") focusCanvasField("server");
-  else if (action === "code-field") focusCanvasField("code");
-  else if (action === "host") hostCoop();
-  else if (action === "join") joinCoop();
-  else if (action === "choice-one") pendingChoice = 0;
-  else if (action === "choice-two") pendingChoice = 1;
-  else if (action === "lantern") pendingLanternToggle = true;
-  else if (action === "place-light") {
-    const player = game.players.find((entry) => entry.id === playerId);
-    if (player && getNearbyLantern(game, player)) requestLanternRemoval();
-    else requestLanternPlacement();
-  }
-  else if (action === "save") saveGame();
-}
-
+const pinch = new Map();
+let pinchStart = 0;
 canvas.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0 && event.pointerType === "mouse") return;
-  pressedAction = getCanvasActionAtPointer(canvas, event, ui, game, playerId);
-  if (pressedAction === "interact") {
-    localInput.interact = true;
-    event.preventDefault();
-  }
-  canvas.setPointerCapture(event.pointerId);
+  if (event.pointerType !== "touch") return;
+  pinch.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch.size === 2) pinchStart = pinchDistance();
 });
-
-canvas.addEventListener("pointerup", (event) => {
-  const action = pressedAction || getCanvasActionAtPointer(canvas, event, ui, game, playerId);
-  if (action === "interact") {
-    localInput.interact = false;
-  } else if (action && action !== "none" && action !== "modal") {
-    handleAction(action);
-  } else if (ui.running && !ui.coopOpen) {
-    const target = getShipTargetAtPointer(canvas, event, game, playerId);
-    if (target) requestMoveTo(target.x, target.y);
-  }
-  pressedAction = "";
-  if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-});
-
-canvas.addEventListener("pointercancel", () => {
-  localInput.interact = false;
-  pressedAction = "";
-});
-
-textEntry.addEventListener("input", () => {
-  if (ui.activeField === "server") ui.serverAddress = textEntry.value;
-  else if (ui.activeField === "code") ui.joinCodeInput = textEntry.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-  if (ui.activeField === "code") textEntry.value = ui.joinCodeInput;
-});
-
-textEntry.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    ui.coopOpen = false;
-    ui.activeField = null;
-    textEntry.blur();
-  } else if (event.key === "Enter") {
-    event.preventDefault();
-    if (ui.activeField === "server") focusCanvasField("code");
-    else joinCoop();
+canvas.addEventListener("pointermove", (event) => {
+  if (!pinch.has(event.pointerId)) return;
+  pinch.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch.size === 2 && pinchStart > 0) {
+    const distance = pinchDistance();
+    zoomBy(distance / pinchStart);
+    pinchStart = distance;
   }
 });
+for (const type of ["pointerup", "pointercancel"]) canvas.addEventListener(type, (event) => pinch.delete(event.pointerId));
+function pinchDistance() {
+  const [a, b] = [...pinch.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
-window.addEventListener("keydown", (event) => {
-  if (ui.coopOpen) {
-    if (event.key === "Escape") {
-      ui.coopOpen = false;
-      ui.activeField = null;
-      textEntry.blur();
+$("action-button").addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  input.interact = true;
+});
+$("lantern-button").addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  input.lantern = true;
+});
+
+// ───────────── HUD ─────────────
+function showSubtitle(text, seconds = 5) {
+  const element = $("subtitle");
+  element.textContent = text;
+  element.classList.add("visible");
+  subtitleTimer = seconds;
+}
+
+function updateHud(dt) {
+  const player = voyage.players[PLAYER_ID];
+  $("clock-time").textContent = formatClock(voyage.clock);
+  $("clock-watch").textContent = phaseName(voyage.clock);
+
+  const room = getRoom(player.room);
+  if (room && room.id !== lastRoom) {
+    lastRoom = room.id;
+    $("room-label").textContent = room.name;
+    $("room-label").classList.add("visible");
+    roomTimer = 2.6;
+  }
+  roomTimer -= dt;
+  if (roomTimer <= 0) $("room-label").classList.remove("visible");
+  subtitleTimer -= dt;
+  if (subtitleTimer <= 0) $("subtitle").classList.remove("visible");
+
+  const fixture = nearbyFixture(player);
+  const actionButton = $("action-button");
+  actionButton.disabled = !fixture;
+  actionButton.classList.toggle("ready", Boolean(fixture));
+  $("action-label").textContent = fixture ? fixture.label : "—";
+
+  const lanternNear = !player.carrying && nearbyLantern(voyage, player) >= 0;
+  $("lantern-label").textContent = player.carrying ? "Hang lantern" : lanternNear ? "Take lantern" : "No lantern";
+  $("lantern-button").disabled = player.mode !== "walk" || (!player.carrying && !lanternNear);
+
+  const portrait = innerHeight > innerWidth;
+  $("rotate-hint").classList.toggle("show", portrait && voyage.seconds < 20);
+}
+
+function readInput() {
+  const keyX = (keys.has("right") ? 1 : 0) - (keys.has("left") ? 1 : 0);
+  const keyY = (keys.has("up") ? 1 : 0) - (keys.has("down") ? 1 : 0);
+  // Stick: horizontal walks; a clear push up or down takes the ladder.
+  const stickX = Math.abs(stick.dx) > 0.18 ? stick.dx : 0;
+  const stickY = Math.abs(stick.dy) > 0.45 ? -stick.dy : 0;
+  input.moveX = keyX || stickX;
+  input.moveY = keyY || stickY;
+  input.run = keys.has("run") || Math.abs(stick.dx) > 0.92;
+}
+
+// ───────────── loop ─────────────
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  if (mode === "playing") {
+    readInput();
+    stepVoyage(voyage, dt, { [PLAYER_ID]: input }, { timeWarp: keys.has("warp") ? 25 : 1 });
+    handleEvents();
+    updateHud(dt);
+    if (now - lastSave > 15000) {
+      saveVoyage();
+      lastSave = now;
     }
-    return;
-  }
-  if (event.target === textEntry) return;
-  const key = event.key.toLowerCase();
-  if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(key)) event.preventDefault();
-  if (key === "a" || key === "arrowleft") localInput.left = true;
-  if (key === "d" || key === "arrowright") localInput.right = true;
-  if (key === "w" || key === "arrowup") localInput.up = true;
-  if (key === "s" || key === "arrowdown") localInput.down = true;
-  if ((key === " " || key === "e") && !event.repeat) localInput.interact = true;
-  if (key === "1" && !event.repeat) pendingChoice = 0;
-  if (key === "2" && !event.repeat) pendingChoice = 1;
-  if (key === "l" && !event.repeat) pendingLanternToggle = true;
-  if (key === "f" && !event.repeat) requestLanternPlacement();
-  if (key === "r" && !event.repeat) requestLanternRemoval();
-});
-
-window.addEventListener("keyup", (event) => {
-  const key = event.key.toLowerCase();
-  if (key === "a" || key === "arrowleft") localInput.left = false;
-  if (key === "d" || key === "arrowright") localInput.right = false;
-  if (key === "w" || key === "arrowup") localInput.up = false;
-  if (key === "s" || key === "arrowdown") localInput.down = false;
-  if (key === " " || key === "e") localInput.interact = false;
-});
-
-window.addEventListener("blur", () => {
-  Object.assign(localInput, blankInput());
-  pendingChoice = null;
-  pressedAction = "";
-});
-
-function frame(timestamp) {
-  const dt = lastFrame ? Math.min((timestamp - lastFrame) / 1000, 0.1) : 0;
-  lastFrame = timestamp;
-
-  if (ui.running && ui.networkRole !== "guest") {
-    const input = {
-      ...localInput,
-      toggleLantern: pendingLanternToggle,
-      placeLantern: pendingLanternPlacement,
-      removeLantern: pendingLanternRemoval,
-      moveTo: pendingMoveTo,
-      chooseOption: pendingChoice,
-    };
-    pendingLanternToggle = false;
-    pendingLanternPlacement = false;
-    pendingLanternRemoval = false;
-    pendingMoveTo = null;
-    pendingChoice = null;
-    stepGame(game, dt, { [playerId]: input, ...remoteInputs });
-    if (timestamp - lastSave > 10000) {
-      saveGame(false);
-      lastSave = timestamp;
-    }
-    if (ui.networkRole === "host" && timestamp - lastBroadcast > 200) {
-      network.sendState(game);
-      lastBroadcast = timestamp;
-    }
-  } else if (ui.running && ui.networkRole === "guest" && timestamp - lastInputSend > 80) {
-    network.sendInput({ ...localInput, toggleLantern: pendingLanternToggle, placeLantern: pendingLanternPlacement, removeLantern: pendingLanternRemoval, moveTo: pendingMoveTo, chooseOption: pendingChoice });
-    pendingLanternToggle = false;
-    pendingLanternPlacement = false;
-    pendingLanternRemoval = false;
-    pendingMoveTo = null;
-    pendingChoice = null;
-    lastInputSend = timestamp;
-    if (timestamp - lastSave > 10000) {
-      saveGame(false);
-      lastSave = timestamp;
-    }
+  } else if (mode === "title") {
+    // Let the evening roll by behind the menu.
+    stepVoyage(voyage, dt, {}, { timeWarp: 0.2 });
+    drainEvents(voyage);
   }
 
-  if (game.log.length > lastSeenLog) {
-    if (ui.running) showToast(game.log.at(-1));
-    lastSeenLog = game.log.length;
-  }
-  ui.interactHeld = localInput.interact;
-  renderScene(context, game, ui);
+  const conditions = getConditions(voyage);
+  renderer.render(voyage, conditions, PLAYER_ID, mode === "paused" ? 0 : dt);
+  updateSound(conditions, dt);
   requestAnimationFrame(frame);
 }
 
-requestAnimationFrame(frame);
-window.addEventListener("pagehide", () => saveGame(false));
+function handleEvents() {
+  for (const event of drainEvents(voyage)) {
+    if (event.type === "look" && event.player === PLAYER_ID) showSubtitle(event.text);
+    if (event.type === "sound") {
+      sound.play(event.name);
+      if (event.name === "whistle") renderer.whistleUntil = voyage.seconds + 3;
+    }
+    if (event.type === "lightning") sound.play("thunder", { delay: event.distance * 5, distance: event.distance, volume: 1 });
+  }
+}
 
-if (import.meta.env.PROD && "serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("/sw.js").catch((error) => {
-    ui.connectionStatus = `Offline install support unavailable: ${error.message}`;
-  });
+function updateSound(conditions, dt) {
+  if (!sound.ctx) return;
+  const player = voyage.players[PLAYER_ID];
+  const room = getRoom(player.room);
+  sound.update({
+    outdoors: Boolean(room?.open && !room?.sheltered) && player.mode === "walk",
+    underDeck: player.y < 2,
+    engineDistance: Math.hypot(player.x - 39, player.y + 3),
+  }, conditions, voyage.ship, dt);
+
+  // Footsteps and ladder rungs
+  const stepLength = player.mode === "climb" ? 0.3 : 0.72;
+  if (Math.floor(player.stride / stepLength) !== Math.floor(lastStride / stepLength)) {
+    if (player.mode === "climb") sound.play("ladder", { volume: 0.7 });
+    else sound.footstep(room);
+  }
+  lastStride = player.stride;
+
+  const { weather } = conditions;
+  const music = mode === "title" ? "menu"
+    : voyage.clock < 110 ? "evening"
+    : voyage.clock >= REVEAL_AT - 30 ? "dawn"
+    : weather.waves > 3.2 ? "storm" : "night";
+  sound.setMusic(music);
+}
+
+function saveVoyage() {
+  if (mode === "title") return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...voyage, events: [] }));
+  } catch (error) {
+    console.warn("Could not save the voyage", error);
+  }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Settings are a convenience; ignore storage failures.
+  }
+}
+
+function readJSON(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+addEventListener("pagehide", saveVoyage);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && mode === "playing") setPaused(true);
+});
+
+if (import.meta.env.DEV) {
+  // Debug handle for testing in the browser console: __game.voyage.clock = 300 jumps to 23:00.
+  window.__game = { get voyage() { return voyage; }, renderer, sound };
+}
+
+loadAssets().finally(() => requestAnimationFrame(frame));
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
