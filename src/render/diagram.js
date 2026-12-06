@@ -1,6 +1,6 @@
 // The damage-control diagram: a cutaway of the ship showing water, leaks, fires,
 // hatches and where everyone is. Small in the HUD, large in the ship's report.
-import { CONNECTORS, DOORS, FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, getRoom } from "../game/ship.js";
+import { CONNECTORS, DOORS, FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, LAMPS, ROOMS, getRoom } from "../game/ship.js";
 import { COMPARTMENTS, STATIONS, seaLevelAt, waterLevel } from "../game/systems.js";
 import { CREW_COLOURS } from "./people.js";
 
@@ -48,6 +48,15 @@ export function drawDiagram(canvas, state, viewerId, { detailed = false, alerts 
       if (room.open && !room.sheltered) continue;
       ctx.fillRect(room.x0, room.y, room.x1 - room.x0, room.ceil - room.y);
     }
+  }
+
+  // Rooms with their electric light on glow faintly; a dark one stays black
+  const dark = new Set(Object.keys(s.lampsOut ?? {}).map((id) => LAMPS.find((lamp) => lamp.id === id)?.room));
+  for (const room of ROOMS) {
+    if (room.open) continue;
+    const lit = s.power && !s.blackout && !dark.has(room.id);
+    ctx.fillStyle = lit ? "rgba(255, 214, 140, 0.13)" : "rgba(0, 0, 0, 0.45)";
+    ctx.fillRect(room.x0, room.y, room.x1 - room.x0, room.ceil - room.y);
   }
 
   // Water in each compartment
@@ -206,23 +215,90 @@ function drawAlerts(ctx, alerts, target, px, t, detailed) {
       ctx.fillStyle = `rgba(${colour}, ${0.45 + 0.45 * pulse})`;
       ctx.fillRect(where.x - where.span, where.y, where.span * 2, px * 2.5);
     }
-    const r = (main ? (detailed ? 9 : 6) : detailed ? 6 : 4) * px * (1 + 0.25 * pulse);
+    const size = main ? (detailed ? 10 : 7.5) : detailed ? 8 : 6;
+    const r = size * px * (1 + 0.15 * pulse);
     ctx.beginPath();
     ctx.arc(where.x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(8, 10, 12, 0.85)";
+    ctx.fill();
     ctx.strokeStyle = `rgba(${colour}, ${alert.waiting ? 0.35 : 0.55 + 0.45 * pulse})`;
     ctx.lineWidth = px * (main ? 2.2 : 1.5);
     ctx.stroke();
-    if (main) {
-      ctx.save();
-      ctx.translate(where.x, y);
-      ctx.scale(px, -px);
-      ctx.font = `bold ${detailed ? 12 : 9}px system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = `rgb(${colour})`;
-      ctx.fillText("!", 0, 0.5);
-      ctx.restore();
+    ctx.save();
+    ctx.translate(where.x, y);
+    ctx.scale(px, -px);
+    drawGlyph(ctx, glyphOf(alert), size * 0.62, `rgb(${colour})`);
+    ctx.restore();
+  }
+}
+
+// What kind of trouble, at a glance: a bulb, a flame, a drop of water, a hatch, a wheel...
+function glyphOf(alert) {
+  const kind = alert.guide ?? alert.id.split("-")[0];
+  if (kind === "bulb" || kind === "breaker" || kind === "power" || kind === "overload") return "bulb";
+  if (kind === "fire") return "fire";
+  if (kind === "breach" || kind === "water" || kind === "choked" || kind === "leak") return "drop";
+  if (kind === "hatch" || kind === "cargo" || kind === "vent") return "hatch";
+  if (kind === "heading" || kind === "squall" || kind === "compass" || kind === "swell" || kind === "rogue" || kind === "steering") return "wheel";
+  if (kind === "steam" || kind === "furnace" || kind === "coal" || kind === "safety") return "steam";
+  if (kind === "lantern") return "lantern";
+  return "bang";
+}
+
+// Drawn in CSS pixels, y down, centred on the ring. s is about the glyph's half-height.
+function drawGlyph(ctx, glyph, s, colour) {
+  ctx.fillStyle = colour;
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = Math.max(1, s * 0.22);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  if (glyph === "bulb") {
+    ctx.arc(0, -s * 0.25, s * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-s * 0.28, s * 0.3, s * 0.56, s * 0.55);
+  } else if (glyph === "fire") {
+    ctx.moveTo(0, -s);
+    ctx.quadraticCurveTo(s * 0.9, -s * 0.1, s * 0.55, s * 0.55);
+    ctx.quadraticCurveTo(0, s * 1.05, -s * 0.55, s * 0.55);
+    ctx.quadraticCurveTo(-s * 0.9, -s * 0.1, 0, -s);
+    ctx.fill();
+  } else if (glyph === "drop") {
+    ctx.moveTo(0, -s);
+    ctx.quadraticCurveTo(s * 0.75, 0, s * 0.6, s * 0.35);
+    ctx.arc(0, s * 0.35, s * 0.6, 0, Math.PI);
+    ctx.quadraticCurveTo(-s * 0.75, 0, 0, -s);
+    ctx.fill();
+  } else if (glyph === "hatch") {
+    ctx.strokeRect(-s * 0.75, -s * 0.45, s * 1.5, s * 0.9);
+    ctx.moveTo(-s * 0.25, -s * 0.45);
+    ctx.lineTo(-s * 0.25, s * 0.45);
+    ctx.moveTo(s * 0.25, -s * 0.45);
+    ctx.lineTo(s * 0.25, s * 0.45);
+    ctx.stroke();
+  } else if (glyph === "wheel") {
+    ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
+    for (let k = 0; k < 4; k += 1) {
+      const a = (k * Math.PI) / 4;
+      ctx.moveTo(Math.cos(a) * s, Math.sin(a) * s);
+      ctx.lineTo(-Math.cos(a) * s, -Math.sin(a) * s);
     }
+    ctx.stroke();
+  } else if (glyph === "steam") {
+    for (const dx of [-0.45, 0.1]) {
+      ctx.moveTo(s * dx, s * 0.9);
+      ctx.bezierCurveTo(s * (dx - 0.4), s * 0.3, s * (dx + 0.4), -s * 0.2, s * dx, -s * 0.9);
+    }
+    ctx.stroke();
+  } else if (glyph === "lantern") {
+    ctx.strokeRect(-s * 0.4, -s * 0.5, s * 0.8, s * 1.1);
+    ctx.moveTo(0, -s * 0.5);
+    ctx.lineTo(0, -s);
+    ctx.stroke();
+  } else {
+    ctx.font = `bold ${Math.round(s * 2)}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("!", 0, s * 0.1);
   }
 }
 
