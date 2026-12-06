@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addWatchkeeper, createVoyage, stepVoyage } from "../src/game/sim.js";
-import { FLOORS } from "../src/game/ship.js";
+import { FLOORS, LAMPS, ROOMS } from "../src/game/ship.js";
 import { STATIONS, addBreach, actionsFor, capacityOf, getCompartment, inZone, shipReport, startFire, waterLevel } from "../src/game/systems.js";
 
 function voyage(seed = 5) {
@@ -189,4 +189,21 @@ test("an unattended ship is lost before dawn", () => {
   const { state } = voyage(3);
   for (let t = 0; t < 5600 && !state.outcome; t += 0.1) stepVoyage(state, 0.1, {});
   assert.ok(state.outcome && state.outcome.type !== "survived", `outcome ${state.outcome?.type}`);
+});
+
+test("a bulb burns out now and then and can be changed in a few seconds", () => {
+  const state = createVoyage({ seed: 3, length: "standard" });
+  const player = addWatchkeeper(state, "local");
+  state.systems.nextBulb = 0;
+  stepVoyage(state, 1 / 60, { local: {} });
+  const [id] = Object.keys(state.systems.lampsOut);
+  assert.ok(id, "a bulb should have burnt out");
+  assert.ok(shipReport(state).some((a) => a.id === `bulb-${id}`));
+  const lamp = LAMPS.find((entry) => entry.id === id);
+  const room = ROOMS.find((entry) => entry.id === lamp.room);
+  player.x = lamp.x;
+  player.y = room.y;
+  player.room = room.id;
+  for (let t = 0; t < 3; t += 1 / 60) stepVoyage(state, 1 / 60, { local: { act: true } });
+  assert.equal(state.systems.lampsOut[id], undefined, "the new bulb should be in");
 });

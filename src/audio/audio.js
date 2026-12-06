@@ -470,6 +470,12 @@ const SYNTHS = {
     noiseBurst(ctx, system, out, when, duration, "lowpass", 140, 0.6, 0.7 * volume, 4);
     noiseBurst(ctx, system, out, when + 3, duration, "bandpass", 1400, 0.4, 0.22 * volume, 6);
   },
+  "bulb-pop"(ctx, out, when, volume, system) {
+    // A filament going: a tiny glassy pop and a fizz
+    noiseBurst(ctx, system, out, when, 0.05, "highpass", 4000, 1, 0.12 * volume);
+    tone(ctx, out, when, 3100, 0.12, 0.02 * volume, "triangle");
+    noiseBurst(ctx, system, out, when + 0.03, 0.25, "bandpass", 7000, 2, 0.03 * volume);
+  },
   ping(ctx, out, when, volume) {
     // The echo sounder: a clean ping into the sea, and a fainter one coming back
     tone(ctx, out, when, 1180, 1.1, 0.07 * volume, "sine", 0.002);

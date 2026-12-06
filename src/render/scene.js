@@ -1344,7 +1344,7 @@ function drawLamps(ctx, state, conditions, time, visible) {
     ctx.closePath();
     ctx.fillStyle = lamp.warm ? "#3a5a40" : "#4a4c4a";
     ctx.fill();
-    circle(ctx, bx, top - 0.42, 0.07, "#fff2d0");
+    circle(ctx, bx, top - 0.42, 0.07, state.systems.lampsOut?.[lamp.id] ? "#4a4740" : "#fff2d0");
     lamp.drawX = bx;
     lamp.drawY = top - 0.42;
   }

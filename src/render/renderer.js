@@ -307,7 +307,7 @@ export class Renderer {
 
   lampOn(lamp, state, conditions) {
     const systems = state.systems;
-    if (!systems.power) return false;
+    if (!systems.power || systems.lampsOut?.[lamp.id]) return false;
     // Electric lights stutter in heavy weather and brown out as steam falls.
     const storm = conditions.weather.rain * 0.6 + conditions.weather.waves * 0.06;
     const brownout = Math.max(0, (100 - systems.pressure) / 30);
@@ -349,9 +349,9 @@ export class Renderer {
       const room = getRoom(lamp.room);
       const x = lamp.drawX ?? lamp.x;
       const y = lamp.drawY ?? lamp.y;
-      // Weak, yellowed bulbs: a point to steer by, not light to work by
+      // While the power holds, each bulb lights its own stretch of the room
       if (lamp.deck) push(lamp.x + 0.45, lamp.y + 0.15, 2.4, 0.45, WARM_BULB, [room.x0 - 3, room.y - 0.25, room.x1 + 3, room.y + 30], 0.45, 0.3);
-      else push(x, y, 1.1 + lamp.strength * 0.5, 0.32 * lamp.strength, lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.2);
+      else push(x, y, lamp.reach, 0.62 * lamp.strength, lamp.warm ? WARM_BULB : COOL_BULB, roomClip(room), 0.2);
     }
     const fuel = state.systems.furnaces.reduce((sum, f) => sum + Math.min(1, f * 1.6), 0) / 3;
     const furnace = (0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 15.3) * 0.06) * fuel;

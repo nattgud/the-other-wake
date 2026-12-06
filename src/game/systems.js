@@ -1,7 +1,7 @@
 // Ship systems: steam, speed, steering, electricity, flooding, fire and buoyancy.
 // Everything that can go wrong is modelled here with plain numbers, so the HUD can say
 // exactly what is wrong, how bad it is, what caused it and how to put it right.
-import { FIXTURES, FLOORS, HATCHES, PORTHOLE_XS, ROOMS, getRoom, roomAt } from "./ship.js";
+import { FIXTURES, FLOORS, HATCHES, LAMPS, PORTHOLE_XS, ROOMS, getRoom, roomAt } from "./ship.js";
 import { clamp } from "./world.js";
 
 export const TELEGRAPH = [
@@ -133,6 +133,8 @@ export function createSystems(seed = 1) {
     choked: null,
     compassSpin: false,
     blackout: false,
+    lampsOut: {}, // bulbs that have burnt out, by lamp id: value is how far the new one is in (0-1)
+    nextBulb: 200,
     screwFouled: false,
     valveStuck: false,
     overload: null,
@@ -259,6 +261,21 @@ export function stepSystems(state, dt, weather) {
   }
   const switchboardFire = (s.fires["engine-upper"] ?? 0) > 0.5;
   s.power = !s.breakerTripped && s.pressure > 70 && machineryLevel < FLOORS.tank + 1.2 && !switchboardFire && !s.blackout;
+
+  // Light bulbs -------------------------------------------------------
+  // Now and then a bulb burns out (a hard jolt or a surge can do it), leaving its room dark
+  s.lampsOut ??= {};
+  s.nextBulb = (s.nextBulb ?? 200) - dt * (s.power ? 1 : 0);
+  if (s.nextBulb <= 0) {
+    s.nextBulb = 140 + random(state) * 160;
+    const lit = BULBS.filter((lamp) => s.lampsOut[lamp.id] === undefined);
+    if (lit.length && Object.keys(s.lampsOut).length < 3) {
+      const lamp = lit[Math.floor(random(state) * lit.length)];
+      s.lampsOut[lamp.id] = 0;
+      state.events.push({ type: "sound", name: "bulb-pop", x: lamp.x, y: lamp.y });
+      log(state, `A bulb has burnt out in the ${getRoom(lamp.room).name}.`, 0);
+    }
+  }
 
   // Steering ---------------------------------------------------------
   s.headingBias += (random(state) - 0.5) * 1.6 * Math.sqrt(dt) - s.headingBias * 0.12 * dt;
@@ -675,6 +692,24 @@ export function actionsFor(state, player) {
     }
   }
 
+  // A burnt-out bulb overhead: unscrew it and put in a spare
+  for (const lamp of BULBS) {
+    const done = s.lampsOut?.[lamp.id];
+    if (done === undefined || lamp.room !== player.room || Math.abs(lamp.x - player.x) > 1.3) continue;
+    list.push({
+      id: `bulb-${lamp.id}`, kind: "hold", enabled: true, progress: done,
+      label: "Change the bulb", hint: "Hold to twist out the dead bulb and screw in a spare",
+      run(dt) {
+        s.lampsOut[lamp.id] = Math.min(1, s.lampsOut[lamp.id] + dt / 2.5);
+        if (s.lampsOut[lamp.id] >= 1) {
+          delete s.lampsOut[lamp.id];
+          state.events.push({ type: "sound", name: "lantern-hang", x: lamp.x, y: player.y });
+          log(state, `New bulb in, in the ${getRoom(lamp.room).name}.`, 0);
+        }
+      },
+    });
+  }
+
   // The night's own trouble
   for (const hook of storyHooks.actions) list.push(...hook(state, player));
 
@@ -960,6 +995,9 @@ function describeFixture(state, fixture) {
   }
 }
 
+// Room bulbs that can burn out (not the masthead deck lamps).
+const BULBS = LAMPS.filter((lamp) => !lamp.deck);
+
 // Every porthole aboard, by where you stand to look out of it.
 export const PORTHOLES = Object.entries(PORTHOLE_XS).flatMap(([roomId, xs]) => xs.map((x) => ({ x, y: getRoom(roomId).y, room: roomId })));
 
@@ -1058,6 +1096,11 @@ export function shipReport(state) {
   if (s.overload) add(3, "overload", `Dynamo overloading · ${Math.ceil(s.overload.timer)} s`, `Card order: ${s.overload.order.join(" → ")}`, "Flip the switches in order (Engine Room, upper walkway)", STATIONS.switchboard);
   if (s.breakerTripped) add(2, "breaker", "Lights out · main fuse tripped", "No electric light anywhere", "Reset it at the switchboard (Engine Room, upper walkway)", STATIONS.switchboard);
   else if (!s.power && !s.blackout) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1], s.furnaces.every((f) => f > 0.85));
+  for (const [id, progress] of Object.entries(s.lampsOut ?? {})) {
+    const lamp = BULBS.find((entry) => entry.id === id);
+    const room = lamp && getRoom(lamp.room);
+    if (room) add(1, `bulb-${id}`, `Bulb burnt out · ${room.name}`, progress > 0 ? "Half screwed in" : "The room is dark", "Change it (hold E under the lamp)", { x: lamp.x, y: room.y });
+  }
   if (s.bearing.state === "hot") add(2, "bearing", `Propeller shaft overheating · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold E)", STATIONS.bearing);
   if (s.bearing.state === "seized") add(3, "bearing", "Propeller shaft seized · engine limited to SLOW", "", "Free it in the Shaft Tunnel (hold E)", STATIONS.bearing);
   if (waterLevel(s, getCompartment("machinery")) > FLOORS.tank + 1.8) add(3, "engine-drowned", "Engine room flooded", "Engine and pumps have stopped", "Use the hand pump on the front deck and plug the leaks", null);

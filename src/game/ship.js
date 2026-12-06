@@ -164,8 +164,9 @@ export const LAMPS = [];
 for (const room of ROOMS) {
   if (room.open && !room.sheltered) continue;
   const width = room.x1 - room.x0;
-  const spacing = room.kind === "hold" || room.kind === "bunker" ? Infinity : room.kind === "tunnel" ? 7 : 4.5;
-  const count = Number.isFinite(spacing) ? Math.max(1, Math.round(width / spacing)) : 0;
+  // Every room has its lights: the holds and bunkers sparse cargo clusters, the rest a bulb every few metres
+  const spacing = room.kind === "hold" || room.kind === "bunker" || room.kind === "tunnel" ? 7 : 4.5;
+  const count = Math.max(1, Math.round(width / spacing));
   for (let index = 0; index < count; index += 1) {
     LAMPS.push({
       id: `${room.id}-lamp-${index}`,
@@ -173,7 +174,8 @@ for (const room of ROOMS) {
       x: room.x0 + (width * (index + 0.5)) / count,
       y: room.ceil - 0.25,
       warm: room.kind !== "engine" && room.kind !== "stokehold" && room.kind !== "tunnel" && room.kind !== "engine-upper",
-      strength: room.kind === "tunnel" ? 0.55 : room.kind === "saloon" || room.kind === "wheelhouse" ? 0.8 : 1,
+      strength: room.kind === "tunnel" || room.kind === "hold" || room.kind === "bunker" ? 0.7 : room.kind === "saloon" || room.kind === "wheelhouse" ? 0.85 : 1,
+      reach: Math.max(width / count, room.ceil - room.y) * 0.85 + 1.2,
     });
   }
 }
