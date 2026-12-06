@@ -175,6 +175,9 @@ export function beamFactor(heading) {
 export function stepSystems(state, dt, weather) {
   const s = state.systems;
   if (state.outcome) return;
+  // The plating eases when she is not driven hard: from the brink to nothing in
+  // about two minutes stopped, slower at half speed, not at all at full
+  s.bowStress = Math.max(0, s.bowStress - dt * 0.009 * Math.max(0, 1 - s.speed / 6));
   const machinery = getCompartment("machinery");
   const machineryLevel = waterLevel(s, machinery);
   const engineDrowned = machineryLevel > FLOORS.tank + 1.8;
@@ -846,7 +849,7 @@ export function shipReport(state) {
   if (s.bowStress > 0.3) {
     add(s.bowStress > 0.65 ? 3 : 2, "bow", `Bow plating straining · ${Math.round(s.bowStress * 100)}%`,
       `Pounding at ${telegraphSetting(s).label}. At 100% the plates spring.`,
-      speedRatio > 0.65 ? "Ease her: ring SLOW AHEAD (Wheelhouse)" : "Keep her slow", STATIONS.telegraph);
+      speedRatio > 0.65 ? "Ease her: ring SLOW AHEAD (Wheelhouse)" : "Keep her slow until it eases", STATIONS.telegraph);
   }
   if (s.pressure < 130) {
     add(s.pressure < 80 ? 3 : 2, "steam", `Steam falling · ${Math.round(s.pressure)} psi`,
