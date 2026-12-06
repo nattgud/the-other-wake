@@ -723,7 +723,7 @@ function updateActions(player) {
   button.classList.toggle("ready", Boolean(current?.enabled));
   button.classList.toggle("working", player.working !== null && player.working === current?.id);
   $("action-label").textContent = current ? current.label : "—";
-  const progress = current?.kind === "hold" && current.progress !== null && current.progress !== undefined ? current.progress : null;
+  const progress = (current?.kind === "hold" || current?.kind === "timing") && current.progress !== null && current.progress !== undefined ? current.progress : null;
   button.style.setProperty("--progress", progress ?? 0);
   button.style.setProperty("--progress-show", progress === null ? 0 : 1);
   $("action-hint").textContent = current?.hint ?? "";

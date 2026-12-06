@@ -428,20 +428,23 @@ const EVENTS = {
       const gauge = { period: 1.5, offset: ev.id * 0.29, zone: [0.38, 0.6] };
       return [{
         id: `story-${ev.id}`, kind: "timing", gauge, enabled: s.power, progress: ev.progress,
-        label: "Copy the signal", hint: s.power ? "Strike as the needle crosses the marked zone" : "No power for the wireless set",
+        label: `Copy the signal · ${Math.round(ev.progress * 5)}/5 letters`,
+        hint: s.power ? "Strike E as the needle crosses the marked zone. Five clean letters take the message" : "No power for the wireless set",
         run() {
-          strike(state, player, gauge, () => (ev.progress = Math.min(1, ev.progress + 0.2)), () => (ev.progress = Math.max(0, ev.progress - 0.05)));
+          strike(state, player, gauge, () => (ev.progress = Math.min(1, Math.round((ev.progress + 0.2) * 5) / 5)));
           if (ev.progress < 0.999) return;
           ev.done = true;
           ev.taken = true;
           const index = (state.story.count.wireless ?? 1) - 1;
-          log(state, `Wireless: “${MESSAGES[Math.min(MESSAGES.length - 1, index)]}”`, 1);
+          const message = MESSAGES[Math.min(MESSAGES.length - 1, index)];
+          log(state, `Wireless: “${message}”`, 1);
+          state.events.push({ type: "beat", title: "Message taken", text: `“${message}”` });
           state.story.forewarned = true;
           log(state, "Forewarned: the next time it rises beneath her, you will have time to stop the engine.", 0);
         },
       }];
     },
-    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Wireless calling · ${Math.ceil(ev.until - state.seconds)} s`, "A warning may come with it", "Take the message (Wireless Room)", STORY_SPOTS.wireless)],
+    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Wireless calling · ${Math.round(ev.progress * 5)}/5 letters · ${Math.ceil(ev.until - state.seconds)} s`, "A warning may come with it", "Take the message (Wireless Room)", STORY_SPOTS.wireless)],
   },
 
   bell: {
