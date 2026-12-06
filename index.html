@@ -30,10 +30,10 @@
         <button id="ship-panel" aria-label="Open the ship's report">
           <canvas id="ship-diagram"></canvas>
           <div id="status-row">
-            <span id="st-freeboard" class="stat" title="How high the main deck stands above the sea. Water inside her pushes her lower; at 0 m the waves wash over the deck and she sinks."></span>
-            <span id="st-steam" class="stat" title="Boiler pressure. Steam drives the engine, the pumps, the lights and the fire hose. Shovel coal into the furnaces to keep it up."></span>
-            <span id="st-speed" class="stat" title="The engine order rung on the telegraph in the wheelhouse (STOP, SLOW, HALF, FULL) and her speed. Fast into big waves damages the bow."></span>
-            <span id="st-heading" class="stat" title="Whether she meets the waves bow first (safe) or side-on (dangerous). Steer at the wheel to bring her back."></span>
+            <span id="st-freeboard" class="stat"><b></b><small></small></span>
+            <span id="st-steam" class="stat"><b></b><small></small></span>
+            <span id="st-speed" class="stat"><b></b><small></small></span>
+            <span id="st-heading" class="stat"><b></b><small></small></span>
           </div>
         </button>
         <ol id="alerts" aria-live="polite"></ol>
@@ -49,7 +49,8 @@
         </div>
         <div id="choices"></div>
         <div id="action-hint"></div>
-        <div id="carrying" hidden>Carrying shoring timber</div>
+        <div id="carrying" hidden>Carrying a timber prop · take it to a leak</div>
+        <div id="station-info" hidden><b></b><span></span></div>
         <div id="gauge" hidden aria-hidden="true"><div class="zone"></div><div class="needle"></div></div>
         <div id="pointer" hidden aria-hidden="true"><span class="arrow">➤</span><span class="label"></span></div>
         <aside id="guide" hidden>
@@ -109,7 +110,7 @@
           <h2>The night watch</h2>
           <p>The Merrow is an old collier, eleven days out of Cardiff for Halifax with a hold full of coal and nineteen souls aboard.</p>
           <p>Captain Harrow has kept to his cabin since noon, when she passed over the place where the <em>Calder Bay</em> went down with all hands in 1871. Before he locked his door he left the ship to you: the night watch.</p>
-          <p>Keep her afloat. Keep steam up and her head to the sea. Whatever knocks on the hull tonight, whatever you see in the water, bring her through to dawn.</p>
+          <p>Keep her afloat. Keep steam up and her bow pointed into the waves. Whatever knocks on the hull tonight, whatever you see in the water, bring her through to dawn.</p>
           <p class="note">A/D walk · Shift run · W/S ladders · E work · 1–9 choose · F lantern · M ship's report. An arrow points to the worst trouble; the first time each kind turns up, a card tells you what to do.</p>
           <div class="menu"><button id="briefing-go" class="menu-button main">Take the watch</button></div>
         </div>
@@ -155,10 +156,6 @@
             <div>
               <h3>The night so far</h3>
               <ul id="report-journal"></ul>
-            </div>
-            <div class="glossary">
-              <h3>What the words mean</h3>
-              <ul id="report-glossary"></ul>
             </div>
           </div>
         </div>

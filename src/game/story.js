@@ -40,8 +40,8 @@ export const ACTS = [
 // What each act is about, for the card that opens it and the line under the clock
 export const CHAPTERS = [
   { numeral: "I", name: "Evening", text: "The glass is falling. Out to the west the sky has gone the colour of a bruise, and the swell is getting up.", objective: "Learn the ship. Keep steam up and the water out." },
-  { numeral: "II", name: "The Storm", text: "The gale comes with the dark. She climbs every sea and drops off its back, and under the noise something keeps pace with her.", objective: "Keep her head to the sea. Shore every leak." },
-  { numeral: "III", name: "The Deep", text: "The storm is passing, but the knocking has not stopped. It comes from below the waterline. From outside.", objective: "Listen. When it rises beneath her, ring STOP." },
+  { numeral: "II", name: "The Storm", text: "The gale comes with the dark. She climbs every sea and drops off its back, and under the noise something keeps pace with her.", objective: "Keep her bow into the waves. Plug every leak." },
+  { numeral: "III", name: "The Deep", text: "The storm is passing, but the knocking has not stopped. It comes from below the waterline. From outside.", objective: "Listen. When it rises beneath her, stop the engine." },
   { numeral: "IV", name: "The Calm", text: "The wind dies all at once. The sea goes flat as oil and the fog comes down. Nobody aboard can say why that is worse.", objective: "Hold on. Dawn comes at six." },
   { numeral: "V", name: "Dawn", text: "Grey light. The fog is thinning, and ahead of her the sea is rising.", objective: "Get her head to it." },
 ];

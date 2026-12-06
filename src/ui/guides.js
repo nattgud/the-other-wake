@@ -94,24 +94,32 @@ export function guideKeyOf(alert) {
   return BY_ID[alert.id.split("-")[0]] ?? null;
 }
 
-// Plain words for the ship's words, shown in the ship's report
-export const GLOSSARY = [
-  ["Deck above sea", "How high the main deck stands above the waves (sailors say freeboard). Water inside her pushes her lower. At 0 m she sinks."],
-  ["Steam (psi)", "Pressure in the boilers. It drives the engine, the pumps, the lights and the fire hose. Keep it up with coal."],
-  ["Knots", "Speed. Seven knots is a steady cruise for her; ten is all she has."],
-  ["Engine telegraph", "The speed lever in the wheelhouse: STOP, SLOW, HALF or FULL. The engine room obeys it."],
-  ["Bow, stern", "The front and the back of the ship. Forward means towards the front, aft towards the back."],
-  ["Bow into the waves", "Meeting the waves front first, the safe way. Side-on, they roll her and break over the deck."],
-  ["Wheelhouse", "The room at the top of the bridge with the wheel and the telegraph."],
-  ["Hold, section", "The hull is split into watertight sections (cargo holds, engine rooms). A leak floods only its own section."],
-  ["Pump valve", "In the Engine Room. Open the valve for a flooded section and the main pump empties it."],
-  ["Hatch cover", "The big openings in the deck down to the cargo holds, closed with boards and canvas."],
-  ["Timber prop, wedges", "How a leak is plugged: a timber jammed against the hole, then wedges hammered in to hold it."],
-  ["Stokehold", "The boiler room at the bottom middle of the ship, with three coal furnaces."],
-  ["Cross Bunker", "The coal store next to the stokehold."],
-  ["Shaft Tunnel", "The tunnel behind the engine room where the propeller shaft runs."],
-  ["Switchboard, fuse", "The ship's electrics, on the Engine Room's upper walkway."],
-  ["Safety valve", "Lets steam out when the pressure gets too high. If it sticks, the boiler can burst."],
-  ["Bosun's Store, Forecastle", "Store room and raised deck at the very front of the ship."],
-  ["Wireless", "The radio: messages in Morse code from other ships and the shore."],
-];
+
+// What a thing aboard is for, shown while you stand at it. Keyed by the start of an action's id.
+export const STATION_INFO = {
+  steer: ["The wheel", "Turns the ship. Keep her bow pointing into the waves: side-on, they flood the deck and roll her."],
+  telegraph: ["Engine telegraph", "Tells the engine room how fast to go. SLOW is safe in a storm; fast into big waves cracks the bow and burns more steam."],
+  stoke: ["Furnace", "Burning coal heats the boiler. Its steam drives the engine, the pumps, the lights and the fire hose. A full furnace lasts about eight minutes."],
+  "trim-coal": ["Coal store", "Moves coal through to the pile by the furnaces, ready to be shovelled in."],
+  "reset-breaker": ["Switchboard", "The ship's electrics. When the main fuse trips, every electric light goes out."],
+  switch: ["Switchboard", "The ship's electrics. Overloaded, the dynamo must shed circuits in the right order or the fuse trips."],
+  valve: ["Pump valves", "The main pump empties every section whose valve is open. Open only the flooded ones: the pump is shared between them."],
+  wtdoor: ["Watertight door", "Closed, it keeps water in the shaft tunnel out of the engine room. Open it to get through."],
+  steering: ["Steering gear", "Moves the rudder when the wheel is turned. Jammed, the wheel does nothing."],
+  "saw-timber": ["Carpenter's bench", "Spare wood is sawn into timber props here. Props plug leaks."],
+  timber: ["Timber props", "Carry one to a leak and brace it against the hole to plug it."],
+  handpump: ["Hand pump", "Pumps water out of the front cargo holds by hand. Slow, but it needs no steam."],
+  bearing: ["Propeller shaft", "Carries the engine's power to the propeller. Overheated, it seizes and she can only go slow."],
+  breach: ["Leak", "Sea water pours in here and sinks her lower. Brace a timber prop, then hammer the wedges in."],
+  wedge: ["Leak", "The prop is in. Hammer the wedges home to stop the water."],
+  hatch: ["Hatch cover", "Closes the opening down into a cargo hold. Loose, every wave pours water in."],
+  "fight-fire": ["Fire", "Spreads to the rooms next door. The hose needs steam pressure; sand is slower."],
+  "safety-valve": ["Safety valve", "Lets steam out when the pressure gets too high. Stuck shut, the boiler bursts at 255 psi."],
+};
+
+export function stationInfo(action) {
+  if (!action) return null;
+  const id = action.id;
+  for (const key of Object.keys(STATION_INFO).sort((a, b) => b.length - a.length)) if (id === key || id.startsWith(`${key}-`)) return STATION_INFO[key];
+  return null;
+}

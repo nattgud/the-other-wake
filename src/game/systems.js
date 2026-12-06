@@ -696,7 +696,7 @@ export function actionsFor(state, player) {
       list.push({
         id: `telegraph-${setting.id}`, kind: "tap", enabled: s.telegraph !== setting.id,
         label: `Engine ${setting.label}`,
-        hint: s.telegraph === setting.id ? "Engine room has answered" : `${setting.knots} knots`,
+        hint: s.telegraph === setting.id ? "Set now" : { stop: "Engine off · she drifts", slow: "4 knots · safe in big waves", half: "7 knots · normal", full: "10 knots · hard on the bow, uses more steam" }[setting.id],
         run() {
           s.telegraph = setting.id;
           state.events.push({ type: "sound", name: "telegraph", x: player.x, y: player.y });
@@ -751,7 +751,7 @@ export function actionsFor(state, player) {
       list.push({
         id: `valve-${c.id}`, kind: "tap", enabled: true,
         label: `${open ? "Close" : "Open"} pump valve · ${c.name}`,
-        hint: `${Math.round(s.water[c.id])} t of water · ${open ? "pumping" : "shut"}`,
+        hint: `${Math.round(s.water[c.id])} t of water inside · ${open ? "being pumped out" : "not being pumped"}`,
         run() {
           s.valves[c.id] = !open;
           state.events.push({ type: "sound", name: "valve", x: player.x, y: player.y });
