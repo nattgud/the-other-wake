@@ -331,6 +331,7 @@ function updateCrewPanel() {
 const tags = new Map();
 // ───────────── guides and the pointer ─────────────
 let pointerTarget = null;
+let mapAlerts = [];
 const guideQueue = [];
 function showGuide(key) {
   const guide = GUIDES[key];
@@ -351,7 +352,7 @@ function updatePointer() {
   const element = $("pointer");
   const me = voyage.players[myId];
   const where = pointerTarget?.where;
-  const near = where && me && Math.abs(me.y - where.y) < 0.6 && Math.abs(me.x - where.x) < 1.4;
+  const near = where && me && Math.abs(me.y - where.y) < 0.6 && Math.abs(me.x - where.x) < 1.4 + (where.span ?? 0);
   const point = where && !near ? renderer.screenOf(where.x, where.y + 2.1) : null;
   if (!point) {
     element.hidden = true;
@@ -702,8 +703,8 @@ function updateHud(dt) {
     updateStatus();
     if (reportOpen) updateReport();
   }
-  drawDiagram($("ship-diagram"), voyage, myId);
-  if (reportOpen) drawDiagram($("report-diagram"), voyage, myId, { detailed: true });
+  drawDiagram($("ship-diagram"), voyage, myId, { alerts: mapAlerts, target: pointerTarget });
+  if (reportOpen) drawDiagram($("report-diagram"), voyage, myId, { detailed: true, alerts: mapAlerts, target: pointerTarget });
 
   const lanternNear = !player.carrying && nearbyLantern(voyage, player) >= 0;
   $("lantern-label").textContent = player.carrying ? "Hang lantern" : lanternNear ? "Take lantern" : "No lantern";
@@ -797,6 +798,7 @@ function updateStatus() {
   const alerts = report.slice(0, 4);
   // Point only at something a watchkeeper can still go and do
   pointerTarget = report.find((alert) => alert.where && !alert.waiting) ?? null;
+  mapAlerts = report;
   for (const alert of report) {
     const key = guideKeyOf(alert);
     if (key && !settings.guides[key] && !guideQueue.includes(key)) guideQueue.push(key);

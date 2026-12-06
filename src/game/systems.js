@@ -15,16 +15,17 @@ export const TELEGRAPH = [
 // area per metre of length (cargo and machinery take up the rest).
 export const COMPARTMENTS = [
   { id: "tunnel", name: "Shaft Tunnel", x0: 6, x1: 34, bottom: -5.4, top: -3.0, width: 2.4, perm: 0.9 },
-  { id: "hold4", name: "No. 4 Hold", x0: 6, x1: 20, bottom: -3.0, top: FLOORS.main, width: 10.5, perm: 0.55 },
-  { id: "hold3", name: "No. 3 Hold", x0: 20, x1: 34, bottom: -3.0, top: FLOORS.main, width: 11.5, perm: 0.55 },
+  { id: "hold4", name: "Stern Hold", x0: 6, x1: 20, bottom: -3.0, top: FLOORS.main, width: 10.5, perm: 0.55 },
+  { id: "hold3", name: "Aft Hold", x0: 20, x1: 34, bottom: -3.0, top: FLOORS.main, width: 11.5, perm: 0.55 },
   { id: "machinery", name: "Engine & Boiler Rooms", x0: 34, x1: 60, bottom: -6.4, top: FLOORS.main, width: 12, perm: 0.8 },
-  { id: "hold2", name: "No. 2 Hold", x0: 60, x1: 72, bottom: -6.4, top: FLOORS.main, width: 12, perm: 0.6 },
-  { id: "hold1", name: "No. 1 Hold", x0: 72, x1: 84, bottom: -6.4, top: FLOORS.main, width: 10.5, perm: 0.6 },
+  { id: "hold2", name: "Fore Hold", x0: 60, x1: 72, bottom: -6.4, top: FLOORS.main, width: 12, perm: 0.6 },
+  { id: "hold1", name: "Bow Hold", x0: 72, x1: 84, bottom: -6.4, top: FLOORS.main, width: 10.5, perm: 0.6 },
   { id: "forepeak", name: "Forepeak & Bosun's Store", x0: 84, x1: 93, bottom: -6.4, top: FLOORS.main, width: 5.5, perm: 0.8 },
 ];
 const COMPARTMENT_BY_ID = new Map(COMPARTMENTS.map((c) => [c.id, c]));
 const HATCH_HOLD = { hatch4: "hold4", hatch3: "hold3", hatch2: "hold2", hatch1: "hold1" };
-export const HATCH_NAME = { hatch4: "No. 4 hatch", hatch3: "No. 3 hatch", hatch2: "No. 2 hatch", hatch1: "No. 1 hatch" };
+// Named by position, stern to bow, so a player can tell where each one is.
+export const HATCH_NAME = { hatch4: "Stern hatch", hatch3: "Aft hatch", hatch2: "Fore hatch", hatch1: "Bow hatch" };
 
 // Later modules (the night's story) add their own actions and alerts here.
 export const storyHooks = { actions: [], alerts: [] };
@@ -663,12 +664,12 @@ export function actionsFor(state, player) {
       if (player.x < hatch.x0 - 0.4 || player.x > hatch.x1 + 0.4 || s.hatches[hatch.id] > 0.97) continue;
       list.push({
         id: `hatch-${hatch.id}`, kind: "hold", enabled: true, progress: s.hatches[hatch.id],
-        label: `Fasten the ${HATCH_NAME[hatch.id]} cover`,
+        label: `Fasten the ${HATCH_NAME[hatch.id].toLowerCase()} cover`,
         hint: "Hold to wedge the boards down and tie the canvas over them",
         run(dt) {
           const before = s.hatches[hatch.id];
           s.hatches[hatch.id] = Math.min(1, before + dt / 8);
-          if (before < 1 && s.hatches[hatch.id] >= 1) log(state, `${HATCH_NAME[hatch.id]} is battened down again.`, 0);
+          if (before < 1 && s.hatches[hatch.id] >= 1) log(state, `The ${HATCH_NAME[hatch.id].toLowerCase()} is battened down again.`, 0);
         },
       });
     }
@@ -978,7 +979,7 @@ export function shipReport(state) {
     const hatch = HATCHES.find((h) => h.id === id);
     add(integrity < 0.4 ? 3 : 1, `hatch-${id}`, `${HATCH_NAME[id]} cover · ${integrity < 0.4 ? "torn open" : "working loose"} · ${Math.round(integrity * 100)}%`,
       integrity < 0.7 ? "Waves and rain are getting into the cargo hold below" : "The next big waves will tear it",
-      "Fasten the cover on deck (hold E)", { x: (hatch.x0 + hatch.x1) / 2, y: FLOORS.main });
+      "Fasten the cover on deck (hold E)", { x: (hatch.x0 + hatch.x1) / 2, y: FLOORS.main, span: (hatch.x1 - hatch.x0) / 2 });
   }
   if (s.steeringJammed) add(3, "steering", "Steering jammed", "Turning the wheel does nothing", "Free it in the Steering Gear Room, at the back of the ship", STATIONS.steering);
   const off = Math.abs(s.heading);

@@ -40,10 +40,10 @@ test("bulkheads stop a walker; doors let them through", () => {
   assert.ok(player.x > 34, "the mess door should let the player through");
 
   player.y = FLOORS.tween;
-  player.x = 70; // No. 2 hold 'tween deck; a solid bulkhead at x=72
+  player.x = 70; // Fore hold 'tween deck; a solid bulkhead at x=72
   player.vx = 0;
   run(state, 6, { moveX: 1 });
-  assert.ok(player.x < 72, "the bulkhead between No. 2 and No. 1 holds should stop the player");
+  assert.ok(player.x < 72, "the bulkhead between fore and bow holds should stop the player");
 
   player.x = 63;
   player.y = FLOORS.main;

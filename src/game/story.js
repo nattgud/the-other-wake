@@ -258,7 +258,7 @@ const EVENTS = {
       ev.progress = 0;
       ev.nextHit = state.seconds + 16;
       const deck = hatch.x0 < 48 ? "aft well deck" : "fore well deck";
-      log(state, `Deck cargo has broken adrift on the ${deck}: a stack of oil drums is charging about by ${HATCH_NAME[hatch.id]}.`, 2);
+      log(state, `Deck cargo has broken adrift on the ${deck}: a stack of oil drums is charging about by the ${HATCH_NAME[hatch.id].toLowerCase()}.`, 2);
     },
     step(state, ev) {
       if (state.seconds < ev.nextHit) return;
@@ -267,7 +267,7 @@ const EVENTS = {
       s.hatches[ev.hatch] = Math.max(0, s.hatches[ev.hatch] - (0.12 + random(state) * 0.1));
       sound(state, "door", ev.x, FLOORS.main);
       ev.hits = (ev.hits ?? 0) + 1;
-      log(state, `The loose drums slammed into ${HATCH_NAME[ev.hatch]}.`, ev.hits === 1 ? 1 : 0);
+      log(state, `The loose drums slammed into the ${HATCH_NAME[ev.hatch].toLowerCase()}.`, ev.hits === 1 ? 1 : 0);
       for (const player of Object.values(state.players)) {
         if (near(player, { x: ev.x, y: FLOORS.main }, 3)) player.vx += (random(state) - 0.5) * 6;
       }
@@ -286,7 +286,7 @@ const EVENTS = {
         },
       }];
     },
-    alerts: (state, ev) => [alert(2, `story-${ev.id}`, "Cargo adrift on deck", `Battering ${HATCH_NAME[ev.hatch]}`, "Lash it down on deck (hold)", { x: ev.x, y: FLOORS.main })],
+    alerts: (state, ev) => [alert(2, `story-${ev.id}`, "Cargo adrift on deck", `Battering the ${HATCH_NAME[ev.hatch].toLowerCase()}`, "Lash it down on deck (hold)", { x: ev.x, y: FLOORS.main })],
   },
 
   vent: {

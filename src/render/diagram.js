@@ -1,12 +1,12 @@
 // The damage-control diagram: a cutaway of the ship showing water, leaks, fires,
 // hatches and where everyone is. Small in the HUD, large in the ship's report.
-import { FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, getRoom } from "../game/ship.js";
+import { CONNECTORS, DOORS, FLOORS, HATCHES, HULL_OUTLINE, KEEL_Y, ROOMS, getRoom } from "../game/ship.js";
 import { COMPARTMENTS, STATIONS, seaLevelAt, waterLevel } from "../game/systems.js";
 import { CREW_COLOURS } from "./people.js";
 
 const TOP = 11.2;
 
-export function drawDiagram(canvas, state, viewerId, { detailed = false } = {}) {
+export function drawDiagram(canvas, state, viewerId, { detailed = false, alerts = [], target = null } = {}) {
   const ctx = canvas.getContext("2d");
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = canvas.clientWidth;
@@ -79,13 +79,11 @@ export function drawDiagram(canvas, state, viewerId, { detailed = false } = {}) 
       ctx.lineTo(room.x1, y);
     }
   }
-  for (const c of COMPARTMENTS) {
-    ctx.moveTo(c.x0, c.bottom);
-    ctx.lineTo(c.x0, c.top);
-  }
   ctx.moveTo(93, KEEL_Y + 0.4);
   ctx.lineTo(93, FLOORS.main);
   ctx.stroke();
+
+  drawRoutes(ctx, px);
 
   // Hull outline, reddening at the bow as the plating strains
   ctx.beginPath();
@@ -122,6 +120,7 @@ export function drawDiagram(canvas, state, viewerId, { detailed = false } = {}) 
   }
 
   if (detailed) drawStations(ctx, state, px);
+  drawAlerts(ctx, alerts, target, px, t, detailed);
 
   // Watchkeepers
   for (const player of Object.values(state.players)) {
@@ -138,6 +137,92 @@ export function drawDiagram(canvas, state, viewerId, { detailed = false } = {}) 
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+}
+
+// Walls between rooms with the doorways left open, then the ladders and stairs,
+// so the map shows which way to go to reach any room.
+const WALL = "rgba(225, 215, 185, 0.8)";
+const CLIMB = "rgba(240, 200, 110, 0.95)";
+const DOOR_HEIGHT = 1.9;
+
+function drawRoutes(ctx, px) {
+  ctx.strokeStyle = WALL;
+  ctx.lineWidth = px * 1.4;
+  ctx.beginPath();
+  for (const room of ROOMS) {
+    const next = ROOMS.find((other) => other !== room && other.floor === room.floor && Math.abs(other.x0 - room.x1) < 0.05);
+    if (!next || (room.open && next.open)) continue;
+    const top = Math.min(room.open ? Infinity : room.ceil, next.open ? Infinity : next.ceil);
+    const door = DOORS.some((d) => d.floor === room.floor && Math.abs(d.x - room.x1) < 0.3);
+    const from = door ? room.y + DOOR_HEIGHT : room.y;
+    if (top <= from) continue;
+    ctx.moveTo(room.x1, from);
+    ctx.lineTo(room.x1, top);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = CLIMB;
+  ctx.lineWidth = px * 1.6;
+  ctx.beginPath();
+  for (const c of CONNECTORS) {
+    ctx.moveTo(c.bottom.x, c.bottom.y);
+    ctx.lineTo(c.top.x, c.top.y);
+    if (c.kind === "ladder") {
+      const half = Math.max(0.35, px * 2.5);
+      for (let y = c.bottom.y + 0.8; y < c.top.y - 0.2; y += 0.9) {
+        ctx.moveTo(c.bottom.x - half, y);
+        ctx.lineTo(c.bottom.x + half, y);
+      }
+    } else {
+      // Treads on the stairs
+      const steps = Math.max(3, Math.round((c.top.y - c.bottom.y) / 0.9));
+      const dx = (c.top.x - c.bottom.x) / steps;
+      const dy = (c.top.y - c.bottom.y) / steps;
+      for (let i = 0; i < steps; i += 1) {
+        const x = c.bottom.x + dx * i;
+        const y = c.bottom.y + dy * i;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + dy);
+        ctx.lineTo(x + dx, y + dy);
+      }
+    }
+  }
+  ctx.stroke();
+}
+
+// A blinking ring on every trouble spot, the arrow's target marked brightest.
+const SEVERITY_COLOUR = { 1: "255, 205, 80", 2: "255, 140, 50", 3: "255, 70, 50" };
+
+function drawAlerts(ctx, alerts, target, px, t, detailed) {
+  for (const alert of alerts) {
+    const where = alert.where;
+    if (!where) continue;
+    const colour = SEVERITY_COLOUR[Math.min(3, alert.severity)] ?? SEVERITY_COLOUR[1];
+    const main = alert === target;
+    const pulse = 0.5 + 0.5 * Math.sin(t * (main ? 7 : 4) + where.x);
+    const y = where.y + 1;
+    if (where.span) {
+      ctx.fillStyle = `rgba(${colour}, ${0.45 + 0.45 * pulse})`;
+      ctx.fillRect(where.x - where.span, where.y, where.span * 2, px * 2.5);
+    }
+    const r = (main ? (detailed ? 9 : 6) : detailed ? 6 : 4) * px * (1 + 0.25 * pulse);
+    ctx.beginPath();
+    ctx.arc(where.x, y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${colour}, ${alert.waiting ? 0.35 : 0.55 + 0.45 * pulse})`;
+    ctx.lineWidth = px * (main ? 2.2 : 1.5);
+    ctx.stroke();
+    if (main) {
+      ctx.save();
+      ctx.translate(where.x, y);
+      ctx.scale(px, -px);
+      ctx.font = `bold ${detailed ? 12 : 9}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = `rgb(${colour})`;
+      ctx.fillText("!", 0, 0.5);
+      ctx.restore();
+    }
   }
 }
 

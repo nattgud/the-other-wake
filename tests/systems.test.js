@@ -143,7 +143,7 @@ test("water aboard sinks her and trims her by the head; too much and she founder
   s.water.hold3 = 400;
   hold(state, 30, {});
   assert.equal(state.outcome?.type, "sunk");
-  assert.match(state.outcome.reason, /No\. 2 Hold/);
+  assert.match(state.outcome.reason, /Fore Hold/);
 });
 
 test("a fire grows unless it is fought", () => {
@@ -177,8 +177,8 @@ test("the report explains each problem and how to fix it", () => {
   stepVoyage(state, 0.1, {});
   const report = shipReport(state);
   const titles = report.map((a) => a.title).join(" | ");
-  assert.match(titles, /Leak · No\. 2 Hold/);
-  assert.match(titles, /No\. 1 hatch/);
+  assert.match(titles, /Leak · Fore Hold/);
+  assert.match(titles, /Bow hatch/);
   assert.match(titles, /side-on to the waves · 40°/);
   assert.match(titles, /Fire · Galley/);
   for (const alert of report) assert.ok(alert.fix.length > 5, `${alert.title} needs a fix`);

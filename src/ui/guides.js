@@ -29,7 +29,7 @@ export const GUIDES = {
   },
   hatch: {
     title: "A hatch cover working loose",
-    steps: ["Hatches are the big openings in the deck down into the cargo holds.", "Go to it on the main deck and hold E to fasten the cover.", "A torn cover lets every wave pour into the hold below."],
+    steps: ["Hatches are the big covered openings in the deck down into the cargo holds: stern, aft, fore and bow hatch, back to front.", "Go to it on the main deck and hold E to fasten the cover.", "A torn cover lets every wave pour into the hold below."],
   },
   heading: {
     title: "Turned side-on to the waves",

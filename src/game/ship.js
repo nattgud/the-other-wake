@@ -46,13 +46,13 @@ export const ROOMS = [
   R("focsle", "Crew Fo'c'sle", "main", 84, 95, "focsle"),
 
   // 'Tween deck
-  R("hold4-tween", "No. 4 Hold · 'Tween", "tween", 6, 20, "hold"),
-  R("hold3-tween", "No. 3 Hold · 'Tween", "tween", 20, 34, "hold"),
+  R("hold4-tween", "Stern Hold · 'Tween", "tween", 6, 20, "hold"),
+  R("hold3-tween", "Aft Hold · 'Tween", "tween", 20, 34, "hold"),
   R("engine-upper", "Engine Room · Upper Grating", "tween", 34, 44, "engine-upper"),
   R("boiler-top", "Boiler Tops", "tween", 44, 54, "boiler-top"),
   R("bunker-upper", "Cross Bunker", "tween", 54, 60, "bunker"),
-  R("hold2-tween", "No. 2 Hold · 'Tween", "tween", 60, 72, "hold"),
-  R("hold1-tween", "No. 1 Hold · 'Tween", "tween", 72, 84, "hold"),
+  R("hold2-tween", "Fore Hold · 'Tween", "tween", 60, 72, "hold"),
+  R("hold1-tween", "Bow Hold · 'Tween", "tween", 72, 84, "hold"),
   R("bosun", "Bosun's Store", "tween", 84, 93, "store"),
 
   // Tank top
@@ -60,8 +60,8 @@ export const ROOMS = [
   R("engine", "Engine Room", "tank", 34, 44, "engine"),
   R("stokehold", "Stokehold", "tank", 44, 54, "stokehold"),
   R("bunker-lower", "Cross Bunker · Lower", "tank", 54, 60, "bunker"),
-  R("hold2", "No. 2 Hold", "tank", 60, 72, "hold"),
-  R("hold1", "No. 1 Hold", "tank", 72, 84, "hold"),
+  R("hold2", "Fore Hold", "tank", 60, 72, "hold"),
+  R("hold1", "Bow Hold", "tank", 72, 84, "hold"),
   R("forepeak", "Chain Locker", "tank", 84, 90, "forepeak"),
 ];
 
@@ -104,8 +104,8 @@ export const DOORS = [
 const L = (id, kind, x0, f0, x1, f1, name) => ({ id, kind, bottom: { x: x0, y: FLOORS[f0] }, top: { x: x1, y: FLOORS[f1] }, name });
 export const CONNECTORS = [
   L("poop-ladder", "ladder", 12.6, "main", 12.6, "upper", "poop ladder"),
-  L("hatch4", "ladder", 15, "tween", 15, "main", "No. 4 hatch ladder"),
-  L("hatch3", "ladder", 28, "tween", 28, "main", "No. 3 hatch ladder"),
+  L("hatch4", "ladder", 15, "tween", 15, "main", "stern hatch ladder"),
+  L("hatch3", "ladder", 28, "tween", 28, "main", "aft hatch ladder"),
   L("escape-low", "ladder", 8, "tank", 8, "tween", "escape trunk"),
   L("escape-high", "ladder", 8, "tween", 8, "main", "escape trunk"),
   L("boatdeck-ladder", "ladder", 33.6, "main", 33.6, "upper", "boat deck ladder"),
@@ -116,10 +116,10 @@ export const CONNECTORS = [
   L("officers-stairs", "stairs", 57.0, "main", 59.6, "upper", "companionway"),
   L("bridge-ladder", "ladder", 57.6, "upper", 57.6, "bridge", "bridge ladder"),
   L("fore-well-ladder", "ladder", 62.6, "main", 62.6, "upper", "bridge deck ladder"),
-  L("hatch2-low", "ladder", 68, "tank", 68, "tween", "No. 2 hatch ladder"),
-  L("hatch2-high", "ladder", 68, "tween", 68, "main", "No. 2 hatch ladder"),
-  L("hatch1-low", "ladder", 79, "tank", 79, "tween", "No. 1 hatch ladder"),
-  L("hatch1-high", "ladder", 79, "tween", 79, "main", "No. 1 hatch ladder"),
+  L("hatch2-low", "ladder", 68, "tank", 68, "tween", "fore hatch ladder"),
+  L("hatch2-high", "ladder", 68, "tween", 68, "main", "fore hatch ladder"),
+  L("hatch1-low", "ladder", 79, "tank", 79, "tween", "bow hatch ladder"),
+  L("hatch1-high", "ladder", 79, "tween", 79, "main", "bow hatch ladder"),
   L("forecastle-ladder", "ladder", 83.4, "main", 83.4, "upper", "forecastle ladder"),
   L("bosun-ladder", "ladder", 90, "tween", 90, "main", "store hatch"),
   L("chain-ladder", "ladder", 87, "tank", 87, "tween", "chain locker ladder"),

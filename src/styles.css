@@ -261,7 +261,7 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
   pointer-events: auto;
   cursor: pointer;
 }
-#ship-diagram { display: block; width: 100%; height: 58px; }
+#ship-diagram { display: block; width: 100%; height: 78px; }
 #status-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -410,7 +410,7 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
   #alerts li { font-size: 11px; padding: 4px 6px; }
 }
 @media (max-height: 460px) {
-  #ship-diagram { height: 42px; }
+  #ship-diagram { height: 56px; }
   #choices { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px); max-height: 46vh; }
   .choice { padding: 5px 9px; font-size: 12px; }
 }
