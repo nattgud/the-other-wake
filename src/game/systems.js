@@ -1011,6 +1011,7 @@ export function soundingDepth(state) {
   for (const ev of story.active) {
     let d = null;
     if (ev.type === "scrape") d = 1.2 + Math.sin(t * 0.7) * 0.4;
+    else if (ev.type === "pass") d = Math.max(0.8, Math.abs(ev.hitAt - t) * 1.1);
     else if (ev.type === "strike" && !ev.hit) d = Math.max(1, (ev.hitAt - t) * 1.4);
     else if (ev.type === "soundings") d = 12 + Math.sin(t * 0.35) * 3;
     else if (ev.type === "knock") d = 3;

@@ -8,7 +8,7 @@ import { COMPARTMENTS, STATIONS, soundingDepth, waterLevel } from "../game/syste
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
-import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
+import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPasserBelow, drawPasserRidge, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
 const TAU = Math.PI * 2;
 const BRASS = "#b48c3c";
@@ -207,6 +207,7 @@ function drawBackground(layer, view, state, conditions, fx) {
     }
     ctx.stroke();
   }
+  drawPasserRidge(ctx, view, state, conditions);
 }
 
 function drawCustomSky(ctx, view, state, layer) {
@@ -1388,6 +1389,7 @@ function drawSea(ctx, view, state, conditions, fx) {
   ctx.fill();
   drawPlankton(ctx, view, state);
   drawShadowBelow(ctx, state);
+  drawPasserBelow(ctx, state);
   ctx.setTransform(view.shipMatrix);
   drawLightsBelow(ctx, state);
   drawLeakPassers(ctx, state);
@@ -1498,6 +1500,7 @@ function drawMask(mask, view, state, conditions, fx) {
   ctx.setTransform(new DOMMatrix().scaleSelf(mask.canvas.width / view.width, mask.canvas.width / view.width).multiply(view.worldMatrix));
   drawPlankton(ctx, view, state, true);
   drawShadowBelow(ctx, state, true);
+  drawPasserBelow(ctx, state, true);
   const wave = rogueWave(state);
   if (wave) drawRogueCrest(ctx, wave, (x) => seaHeight(x, time, conditions.weather.waves) + rogueHump(wave, x), time, true);
   ctx.restore();

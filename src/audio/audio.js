@@ -436,13 +436,122 @@ const SYNTHS = {
       osc.frequency.exponentialRampToValueAtTime(f1, when + duration);
       const band = ctx.createBiquadFilter();
       band.type = "lowpass";
-      band.frequency.value = 180;
+      band.frequency.value = 360;
       const gain = envelope(ctx, out, when, 1.2, duration - 2.5, 1.3, peak * volume);
       osc.connect(band).connect(gain);
       osc.start(when);
       osc.stop(when + duration + 0.2);
     }
     noiseBurst(ctx, system, out, when, duration, "lowpass", 120, 0.5, 0.3 * volume, 1);
+    // and through it, something that is almost a voice
+    const formant = ctx.createBiquadFilter();
+    formant.type = "bandpass";
+    formant.Q.value = 6;
+    formant.frequency.setValueAtTime(240, when + 1);
+    formant.frequency.linearRampToValueAtTime(560, when + 3);
+    formant.frequency.linearRampToValueAtTime(200, when + duration);
+    formant.connect(envelope(ctx, out, when + 1, 1.2, 1.8, 2.3, 0.3 * volume));
+    const voice = ctx.createOscillator();
+    voice.type = "sawtooth";
+    voice.frequency.setValueAtTime(62, when + 1);
+    voice.frequency.linearRampToValueAtTime(49, when + duration);
+    voice.connect(formant);
+    voice.start(when + 1);
+    voice.stop(when + duration + 0.3);
+  },
+  "leviathan-near"(ctx, out, when, volume, system) {
+    // Something very large coming up alongside: a pressure you feel, then a moan you hear
+    const duration = 10;
+    tone(ctx, out, when, 28, duration, 0.45 * volume, "sine", 4);
+    tone(ctx, out, when, 29.6, duration, 0.4 * volume, "sine", 4);
+    tone(ctx, out, when, 56, duration * 0.9, 0.16 * volume, "sine", 5);
+    tone(ctx, out, when, 59.1, duration * 0.9, 0.14 * volume, "sine", 5);
+    noiseBurst(ctx, system, out, when, duration, "lowpass", 170, 0.7, 0.45 * volume, 6);
+    // The moan: a throat the size of a church, almost a voice
+    const formant = ctx.createBiquadFilter();
+    formant.type = "bandpass";
+    formant.Q.value = 5;
+    formant.frequency.setValueAtTime(180, when + 3);
+    formant.frequency.linearRampToValueAtTime(620, when + 6.5);
+    formant.frequency.linearRampToValueAtTime(260, when + duration);
+    const moan = envelope(ctx, out, when + 3, 2.2, 2.5, 2.3, 0.5 * volume);
+    formant.connect(moan);
+    for (const [f, detune] of [[55, 0], [55, 9], [82.5, -6]]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.detune.value = detune;
+      osc.frequency.setValueAtTime(f, when + 3);
+      osc.frequency.linearRampToValueAtTime(f * 0.86, when + 6);
+      osc.frequency.linearRampToValueAtTime(f * 1.08, when + duration);
+      osc.connect(formant);
+      osc.start(when + 3);
+      osc.stop(when + duration + 0.3);
+    }
+    // Her plates creaking under the pressure of the water it pushes
+    for (let i = 0; i < 6; i += 1) {
+      const at = when + 2 + Math.random() * 7;
+      noiseBurst(ctx, system, out, at, 0.35 + Math.random() * 0.5, "bandpass", 700 + Math.random() * 900, 9, 0.12 * volume, 0.08);
+      tone(ctx, out, at, 160 + Math.random() * 120, 0.6, 0.04 * volume, "triangle");
+    }
+  },
+  "leviathan-pass"(ctx, out, when, volume, system) {
+    // It strikes her side and drags its length along her: a blow, a grinding roar, the ship ringing
+    const duration = 11;
+    // The blow
+    const sub = ctx.createOscillator();
+    sub.frequency.setValueAtTime(70, when);
+    sub.frequency.exponentialRampToValueAtTime(19, when + 1.8);
+    sub.connect(envelope(ctx, out, when, 0.01, 0.3, 2.2, 0.9 * volume));
+    sub.start(when);
+    sub.stop(when + 2.6);
+    noiseBurst(ctx, system, out, when, 1.4, "lowpass", 420, 0.8, 0.9 * volume, 0.005);
+    tone(ctx, out, when, 110, 0.9, 0.3 * volume, "triangle", 0.005);
+    // The roar of its passing
+    noiseBurst(ctx, system, out, when, duration, "lowpass", 180, 0.6, 0.6 * volume, 0.4);
+    const grind = noiseBurst(ctx, system, out, when + 0.2, duration - 1, "bandpass", 520, 3, 0.35 * volume, 0.6);
+    grind.frequency.setValueAtTime(620, when + 0.2);
+    grind.frequency.linearRampToValueAtTime(240, when + duration);
+    // A growl beneath the roar, beating and shuddering
+    const low = ctx.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.setValueAtTime(520, when);
+    low.frequency.linearRampToValueAtTime(160, when + duration);
+    const throb = ctx.createGain();
+    throb.gain.value = 0.6;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.setValueAtTime(7, when);
+    lfo.frequency.linearRampToValueAtTime(2.5, when + duration);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.4;
+    lfo.connect(depth).connect(throb.gain);
+    low.connect(throb).connect(envelope(ctx, out, when + 0.1, 0.5, duration - 4, 3.2, 0.55 * volume));
+    for (const f of [38, 41, 57, 76.5]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(f, when);
+      osc.frequency.linearRampToValueAtTime(f * 0.8, when + duration);
+      osc.connect(low);
+      osc.start(when);
+      osc.stop(when + duration + 0.2);
+    }
+    lfo.start(when);
+    lfo.stop(when + duration + 0.2);
+    // Every plate in her ringing like a bell
+    for (const [f, peak] of [[173, 0.12], [241, 0.09], [389, 0.06], [577, 0.035], [911, 0.02]]) tone(ctx, out, when + 0.01, f * (0.99 + Math.random() * 0.02), 6.5, peak * volume, "triangle", 0.004);
+    // And, as it goes, a long falling call out of the deep
+    const call = ctx.createBiquadFilter();
+    call.type = "bandpass";
+    call.Q.value = 3;
+    call.frequency.setValueAtTime(700, when + 4);
+    call.frequency.linearRampToValueAtTime(240, when + 10);
+    call.connect(envelope(ctx, out, when + 4, 1.5, 2.5, 3, 0.35 * volume));
+    const voice = ctx.createOscillator();
+    voice.type = "sawtooth";
+    voice.frequency.setValueAtTime(150, when + 4);
+    voice.frequency.exponentialRampToValueAtTime(58, when + 11);
+    voice.connect(call);
+    voice.start(when + 4);
+    voice.stop(when + 11.5);
   },
   "deep-horn"(ctx, out, when, volume, system) {
     // An answer out of the fog: like a ship's whistle, but far too deep

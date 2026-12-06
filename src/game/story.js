@@ -72,6 +72,7 @@ const OMENS = {
   lifted: "Lifted",
   horizon: "On the horizon",
   soundings: "Soundings",
+  pass: "It goes by",
   rogue: "A great sea",
 };
 
@@ -587,6 +588,51 @@ const EVENTS = {
     },
     end(state, ev) {
       if (ev.holed.length) log(state, `In its wake, rivets are weeping in the ${[...new Set(ev.holed)].join(" and the ")}.`, 2);
+    },
+  },
+
+  // It goes by. Something longer than the ship slides past her, close enough to touch:
+  // the sounder goes mad, a rumble comes up through the plates, then the whole ship
+  // is shouldered aside as its length drags along her. A lightning flash shows it.
+  pass: {
+    weight: [0, 1.5, 1.5, 1.6],
+    cooldown: 200,
+    start(state, ev) {
+      ev.until = state.seconds + 24;
+      ev.hitAt = state.seconds + 9;
+      ev.shudders = [];
+      for (let k = 0; k < 9; k += 1) ev.shudders.push(9.8 + k * 0.9 + random(state) * 0.5);
+      state.story.glimpse = { kind: "pass", from: state.seconds + 2, until: state.seconds + 22, dir: random(state) < 0.5 ? -1 : 1 };
+      sound(state, "leviathan-near", 48, -6);
+      log(state, "The echo sounder flashes at ten fathoms, five, two. A low hum comes up through the soles of your boots. Something is coming up alongside.", 2);
+      omen(state, 0.04);
+    },
+    step(state, ev) {
+      const story = state.story;
+      if (!ev.hit && state.seconds >= ev.hitAt) {
+        ev.hit = true;
+        sound(state, "leviathan-pass", 48, -6);
+        state.events.push({ type: "shake", amount: 3.2 });
+        const ship = state.ship;
+        ship.heaveVel -= 1.6;
+        ship.pitchVel += (random(state) - 0.5) * 0.12;
+        ship.rollVel += 0.18;
+        story.flashAt = state.seconds + 1.6; // and the sky lights up, and shows it
+        log(state, "Something vast drags its length along her side. She is shouldered over like a rowing boat; every plate in her rings.", 3);
+        omen(state, 0.07);
+        if (random(state) < 0.55) {
+          const c = COMPARTMENTS[Math.floor(random(state) * COMPARTMENTS.length)];
+          if (c.id !== "tunnel" && addBreach(state, c.id, 0.18 + random(state) * 0.15, "rivets")) ev.holed = c.name;
+        }
+      }
+      while (ev.shudders.length && state.seconds - ev.started >= ev.shudders[0]) {
+        ev.shudders.shift();
+        state.events.push({ type: "shake", amount: 0.8 + random(state) * 0.8 });
+        state.ship.heaveVel -= 0.25;
+      }
+    },
+    end(state, ev) {
+      log(state, ev.holed ? `It is gone. Where it touched her, plates are weeping in the ${ev.holed}.` : "It is gone. The sounder spins and shows no bottom again.", ev.holed ? 2 : 1);
     },
   },
 

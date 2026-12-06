@@ -961,6 +961,7 @@ function playEvent(event) {
     if (event.severity >= 1 && event.text !== lastBeatText) showSubtitle(event.text, event.severity >= 3 ? 7 : 5);
     if (event.severity >= 3) sound.play("alarm");
   }
+  if (event.type === "shake") renderer.shake = Math.max(renderer.shake, event.amount);
   if (event.type === "sea") {
     renderer.shake = Math.max(renderer.shake, 0.15 + event.severity * 0.05 + event.beam * 0.3);
     sound.play("wave-hit", { volume: Math.min(1.4, 0.4 + event.severity * 0.15) });

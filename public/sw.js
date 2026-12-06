@@ -1,4 +1,4 @@
-const CACHE_NAME = "the-other-wake-v15";
+const CACHE_NAME = "the-other-wake-v16";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

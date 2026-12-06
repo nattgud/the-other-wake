@@ -99,6 +99,8 @@ export class Renderer {
     const wave = rogueWave(state);
     // Something passing under her: for a few seconds the camera sinks to the keel to show it.
     const glimpse = state.story?.glimpse;
+    // It goes by: the camera draws right back to show the whole length of it along her side
+    const goingBy = glimpse?.kind === "pass" && state.seconds - glimpse.from > 0.5 && state.seconds < glimpse.until - 1.5;
     const passing = glimpse?.kind === "shadow" && state.seconds - glimpse.from > 1.5 && state.seconds - glimpse.from < (glimpse.close ? 10 : 8);
     // At a porthole, look out and down into the sea
     const peering = me?.peering && me.mode === "walk";
@@ -106,6 +108,7 @@ export class Renderer {
     let pullTo = 0;
     let deep = 0;
     if (wave && wave.toGo < 16 && wave.toGo > -4) pullTo = 1;
+    else if (goingBy) pullTo = 1;
     else if (peering) {
       pullTo = 0.8;
       deep = 1;
@@ -120,7 +123,10 @@ export class Renderer {
       const p = smoothstep(this.pull);
       const middle = wave ? (shipToWorld.transformPoint(new DOMPoint(48, 0)).x + Math.min(wave.x, 175)) / 2 : target.x;
       target.x += (middle - target.x) * p * (wave ? 1 : 0);
-      target.y += ((wave ? 3 : -2) - target.y) * p * (wave ? 1 : 0.5);
+      if (goingBy) {
+        target.x += (shipToWorld.transformPoint(new DOMPoint(48, 0)).x - target.x) * p;
+        target.y += (-5 - target.y) * p;
+      } else target.y += ((wave ? 3 : -2) - target.y) * p * (wave ? 1 : 0.5);
     }
     this.deep += (deep - this.deep) * (1 - Math.exp(-realDt * 1.2));
     if (this.deep > 0.01 && cine === 0) {
@@ -142,7 +148,11 @@ export class Renderer {
     const b = ppm * sin;
     const c = ppm * sin;
     const d = -ppm * cos;
-    const worldMatrix = new DOMMatrix([a, b, c, d, width / 2 - (a * this.focus.x + c * this.focus.y), height / 2 - (b * this.focus.x + d * this.focus.y)]);
+    // and the picture itself jolts, however far back the camera stands
+    const jolt = this.shake > 0 ? this.shake * height * 0.012 : 0;
+    const jx = (Math.random() - 0.5) * jolt;
+    const jy = (Math.random() - 0.5) * jolt;
+    const worldMatrix = new DOMMatrix([a, b, c, d, width / 2 - (a * this.focus.x + c * this.focus.y) + jx, height / 2 - (b * this.focus.x + d * this.focus.y) + jy]);
     const shipMatrix = worldMatrix.multiply(shipToWorld);
     this.shipMatrix = shipMatrix;
     const bgScale = this.layers.bg.canvas.width / width;
@@ -312,7 +322,10 @@ export class Renderer {
     const storm = conditions.weather.rain * 0.6 + conditions.weather.waves * 0.06;
     const brownout = Math.max(0, (100 - systems.pressure) / 30);
     const index = LAMPS.indexOf(lamp);
-    return hash(index * 31 + 7, Math.floor(state.seconds * 9)) > storm * 0.012 + brownout * 0.35;
+    // When it goes by, the dynamo stutters and every light in her gutters
+    const g = state.story?.glimpse;
+    const dread = g?.kind === "pass" && state.seconds > g.from + 5 && state.seconds < g.until - 4 ? 0.4 : 0;
+    return hash(index * 31 + 7, Math.floor(state.seconds * 9)) > storm * 0.012 + brownout * 0.35 + dread;
   }
 
   collectLights(state, conditions, shipMatrix, ppm, players, view, me) {
