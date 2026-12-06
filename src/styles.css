@@ -496,3 +496,4 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
 #end-journal { list-style: none; padding: 0; max-height: 30vh; overflow-y: auto; text-align: left; font: 13px/1.4 Georgia, serif; }
 #end-journal li { margin-bottom: 6px; }
 .end-journal-head { font: 13px Georgia, serif; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+#alerts li.waiting { opacity: 0.6; animation: none; }

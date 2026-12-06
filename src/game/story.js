@@ -859,16 +859,40 @@ storyHooks.actions.push((state, player) => {
   return list;
 });
 
+// True when the crew has already done what an event asks and only has to ride it out:
+// the alert stays on the list, but the arrow no longer points at it.
+function waitingOn(state, type) {
+  const s = state.systems;
+  const onCourse = Math.abs(s.heading) < 12;
+  switch (type) {
+    case "squall":
+    case "compass":
+    case "swell":
+      return onCourse;
+    case "rogue":
+      return onCourse && (s.telegraph === "slow" || s.telegraph === "stop");
+    case "strike":
+    case "screw":
+      return s.telegraph === "stop";
+    case "fog":
+      return state.seconds - s.lastWhistle < 20;
+    case "blackout":
+      return true;
+    default:
+      return false;
+  }
+}
+
 storyHooks.alerts.push((state) => {
   const list = [];
   const story = state.story;
   if (!story) return list;
   for (const ev of story.active) {
     const alerts = EVENTS[ev.type].alerts?.(state, ev);
-    if (alerts) list.push(...alerts.map((a) => ({ ...a, guide: ev.type })));
+    if (alerts) list.push(...alerts.map((a) => ({ ...a, guide: ev.type, waiting: waitingOn(state, ev.type) })));
   }
   if (story.swellAt !== null && story.swellAt !== undefined) {
-    list.push({ guide: "swell", ...alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her head to it (Wheelhouse)", STATIONS.wheel) });
+    list.push({ guide: "swell", waiting: waitingOn(state, "swell"), ...alert(3, "story-swell", `Great swell · ${Math.max(0, Math.ceil(story.swellAt - state.seconds))} s`, "Beam-on, it will roll her over the hatches", "Steer her head to it (Wheelhouse)", STATIONS.wheel) });
   }
   return list;
 });

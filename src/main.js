@@ -775,14 +775,15 @@ function updateStatus() {
 
   const report = shipReport(voyage).filter((alert) => alert.severity > 0);
   const alerts = report.slice(0, 4);
-  pointerTarget = report.find((alert) => alert.where) ?? null;
+  // Point only at something a watchkeeper can still go and do
+  pointerTarget = report.find((alert) => alert.where && !alert.waiting) ?? null;
   for (const alert of report) {
     const key = guideKeyOf(alert);
     if (key && !settings.guides[key] && !guideQueue.includes(key)) guideQueue.push(key);
   }
   if ($("guide").hidden && guideQueue.length) showGuide(guideQueue.shift());
   const list = $("alerts");
-  const html = alerts.map((alert) => `<li class="sev-${alert.severity}"><b>${escapeHtml(alert.title)}</b><span>${escapeHtml(alert.fix)}</span></li>`).join("");
+  const html = alerts.map((alert) => `<li class="sev-${alert.severity}${alert.waiting ? " waiting" : ""}"><b>${escapeHtml(alert.title)}</b><span>${escapeHtml(alert.fix)}</span></li>`).join("");
   if (list.dataset.html !== html) {
     list.innerHTML = html;
     list.dataset.html = html;

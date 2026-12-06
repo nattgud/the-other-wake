@@ -939,7 +939,7 @@ export function pickAction(player, actions) {
 export function shipReport(state) {
   const s = state.systems;
   const alerts = [];
-  const add = (severity, id, title, detail, fix, where = null) => alerts.push({ severity, id, title, detail, fix, where });
+  const add = (severity, id, title, detail, fix, where = null, waiting = false) => alerts.push({ severity, id, title, detail, fix, where, waiting });
 
   if (s.freeboard < 1.6) {
     add(s.freeboard < 0.6 ? 3 : 2, "freeboard", `Low in the water · freeboard ${s.freeboard.toFixed(1)} m`,
@@ -988,12 +988,14 @@ export function shipReport(state) {
   if (s.bowStress > 0.3) {
     add(s.bowStress > 0.65 ? 3 : 2, "bow", `Bow plating straining · ${Math.round(s.bowStress * 100)}%`,
       `Pounding at ${telegraphSetting(s).label}. At 100% the plates spring.`,
-      speedRatio > 0.65 ? "Ease her: ring SLOW AHEAD (Wheelhouse)" : "Keep her slow until it eases", STATIONS.telegraph);
+      s.telegraph === "slow" || s.telegraph === "stop" ? "Keep her slow until it eases" : "Ease her: ring SLOW AHEAD (Wheelhouse)", STATIONS.telegraph,
+      s.telegraph === "slow" || s.telegraph === "stop");
   }
   if (s.pressure < 130) {
     add(s.pressure < 80 ? 3 : 2, "steam", `Steam falling · ${Math.round(s.pressure)} psi`,
       s.pressure < 70 ? "Too low for the dynamo; pumps and engine weakening" : "Engine and pumps losing power",
-      "Stoke the furnaces (Stokehold)", STATIONS.furnaces[1]);
+      s.furnaces.every((f) => f > 0.85) ? "Fires are full: give the steam time to build" : "Stoke the furnaces (Stokehold)", STATIONS.furnaces[1],
+      s.furnaces.every((f) => f > 0.85));
   }
   s.furnaces.forEach((fuel, index) => {
     if (fuel < 0.3) add(fuel < 0.1 ? 2 : 1, `furnace-${index}`, `No. ${index + 1} furnace low · ${Math.round(fuel * 100)}%`, "", "Stoke it (Stokehold)", STATIONS.furnaces[index]);
@@ -1002,7 +1004,7 @@ export function shipReport(state) {
   if (s.valveStuck) add(3, "safety", `Safety valve stuck · ${Math.round(s.pressure)} psi`, "At 255 psi the boiler bursts", "Strike the valve lever free (Stokehold, aft of the boilers)", STATIONS.safety);
   if (s.overload) add(3, "overload", `Dynamo overloading · ${Math.ceil(s.overload.timer)} s`, `Card order: ${s.overload.order.join(" → ")}`, "Throw the switches in order (Engine Room grating)", STATIONS.switchboard);
   if (s.breakerTripped) add(2, "breaker", "Lights out · breaker tripped", "No electric light anywhere", "Reset it at the switchboard (Engine Room grating)", STATIONS.switchboard);
-  else if (!s.power && !s.blackout) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1]);
+  else if (!s.power && !s.blackout) add(2, "power", "Lights out · dynamo stopped", "Not enough steam", "Raise steam", STATIONS.furnaces[1], s.furnaces.every((f) => f > 0.85));
   if (s.bearing.state === "hot") add(2, "bearing", `Bearing running hot · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold)", STATIONS.bearing);
   if (s.bearing.state === "seized") add(3, "bearing", "Bearing seized · engine limited to SLOW", "", "Free it in the Shaft Tunnel (hold)", STATIONS.bearing);
   if (waterLevel(s, getCompartment("machinery")) > FLOORS.tank + 1.8) add(3, "engine-drowned", "Engine room flooded", "Engine and pumps have stopped", "Hand pump forward, shore the leaks", null);
