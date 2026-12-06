@@ -768,7 +768,7 @@ function updateStatus() {
     element.className = `stat${level === 2 ? " bad" : level === 1 ? " warn" : ""}`;
   };
   setStat("st-freeboard", `Freeboard ${s.freeboard.toFixed(1)} m`, s.freeboard < 0.8 ? 2 : s.freeboard < 1.8 ? 1 : 0);
-  setStat("st-steam", `Steam ${Math.round(s.pressure)} psi`, s.pressure < 80 ? 2 : s.pressure < 130 ? 1 : 0);
+  setStat("st-steam", `Steam ${Math.round(s.pressure)} psi`, s.pressure < 80 ? 2 : s.pressure < 115 ? 1 : 0);
   setStat("st-speed", `${telegraphSetting(s).label.replace(" AHEAD", "")} ${s.speed.toFixed(0)} kn`, s.bowStress > 0.6 ? 2 : s.bowStress > 0.3 ? 1 : 0);
   const off = Math.abs(s.heading);
   setStat("st-heading", `Head ${Math.round(off)}° off`, off > 35 ? 2 : off > 12 ? 1 : 0);

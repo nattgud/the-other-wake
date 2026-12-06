@@ -217,7 +217,9 @@ export function stepSystems(state, dt, weather) {
   for (let i = 0; i < 3; i += 1) {
     s.furnaces[i] = Math.max(0, s.furnaces[i] - dt * FURNACE_BURN * (furnacesDrowned ? 40 : 1));
   }
-  const generated = s.furnaces.reduce((sum, fuel) => sum + fuel ** 0.7, 0);
+  // A furnace gives full heat until its bed of coal burns thin (below about 40%),
+  // so the stokers only need to come by every few minutes, not every one
+  const generated = s.furnaces.reduce((sum, fuel) => sum + 1 - (1 - Math.min(1, fuel / 0.4)) ** 2, 0);
   const pumpFactor = engineDrowned ? 0 : clamp((s.pressure - 30) / 90, 0, 1);
   const anyValve = Object.values(s.valves).some(Boolean);
   const used = (s.speed / 10) * 2.4 + (s.power ? 0.35 : 0) + (anyValve ? 0.4 * pumpFactor : 0) + 0.1 + s.hoseUse;
@@ -991,7 +993,7 @@ export function shipReport(state) {
       s.telegraph === "slow" || s.telegraph === "stop" ? "Keep her slow until it eases" : "Ease her: ring SLOW AHEAD (Wheelhouse)", STATIONS.telegraph,
       s.telegraph === "slow" || s.telegraph === "stop");
   }
-  if (s.pressure < 130) {
+  if (s.pressure < 115) {
     add(s.pressure < 80 ? 3 : 2, "steam", `Steam falling · ${Math.round(s.pressure)} psi`,
       s.pressure < 70 ? "Too low for the dynamo; pumps and engine weakening" : "Engine and pumps losing power",
       s.furnaces.every((f) => f > 0.85) ? "Fires are full: give the steam time to build" : "Stoke the furnaces (Stokehold)", STATIONS.furnaces[1],
