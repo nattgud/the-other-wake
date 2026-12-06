@@ -847,7 +847,7 @@ function showEnd(override = null) {
 function readInput() {
   const keyX = (keys.has("right") ? 1 : 0) - (keys.has("left") ? 1 : 0);
   const keyY = (keys.has("up") ? 1 : 0) - (keys.has("down") ? 1 : 0);
-  // Stick: horizontal walks; a clear push up or down takes the ladder.
+  // Stick: horizontal walks; a clear push up or down takes the stairs.
   const stickX = Math.abs(stick.dx) > 0.18 ? stick.dx : 0;
   const stickY = Math.abs(stick.dy) > 0.45 ? -stick.dy : 0;
   input.moveX = keyX || stickX;
@@ -977,7 +977,7 @@ function updateSound(conditions, dt) {
     engineDistance: Math.hypot(player.x - 39, player.y + 3),
   }, conditions, voyage.ship, dt);
 
-  // Footsteps and ladder rungs
+  // Footsteps, and steel treads on the stairs
   const stepLength = player.mode === "climb" ? 0.3 : 0.72;
   if (Math.floor(player.stride / stepLength) !== Math.floor(lastStride / stepLength)) {
     if (player.mode === "climb") sound.play("ladder", { volume: 0.7 });

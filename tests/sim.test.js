@@ -52,14 +52,14 @@ test("bulkheads stop a walker; doors let them through", () => {
   assert.ok(player.x < 96, "the bow is not walkable past the hull");
 });
 
-test("climbing a ladder reaches the next deck and stepping off works", () => {
+test("climbing stairs reaches the next deck and stepping off works", () => {
   const { state, player } = calmVoyage();
-  player.x = 57.6;
+  player.x = 59.3;
   player.y = FLOORS.bridge;
   run(state, 12, { moveY: -1 });
   assert.equal(player.mode, "walk");
   assert.equal(player.y, FLOORS.upper);
-  player.x = 12.6;
+  player.x = 14.3;
   player.y = FLOORS.main;
   run(state, 0.3, { moveY: 1 });
   assert.equal(player.mode, "climb");
@@ -68,9 +68,9 @@ test("climbing a ladder reaches the next deck and stepping off works", () => {
   assert.equal(player.y, FLOORS.upper);
 });
 
-test("chained ladders are climbed in one go", () => {
+test("chained flights of stairs are climbed in one go", () => {
   const { state, player } = calmVoyage();
-  player.x = 68;
+  player.x = 70.5;
   player.y = FLOORS.tank;
   run(state, 20, { moveY: 1 });
   assert.equal(player.y, FLOORS.main);

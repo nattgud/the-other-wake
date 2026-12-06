@@ -99,30 +99,30 @@ export const DOORS = [
   { floor: "tank", x: 54, name: "bunker door" },
 ];
 
-// Ladders and stairs. Each is a straight segment from bottom to top.
-// Segments that share an end point chain together so a long ladder can be climbed in one go.
+// Stairways between decks: steep steel ship's stairs, each a straight flight from bottom to top.
+// Flights that share an end point chain together (switchbacks) so a long climb goes in one go.
 const L = (id, kind, x0, f0, x1, f1, name) => ({ id, kind, bottom: { x: x0, y: FLOORS[f0] }, top: { x: x1, y: FLOORS[f1] }, name });
 export const CONNECTORS = [
-  L("poop-ladder", "ladder", 12.6, "main", 12.6, "upper", "poop ladder"),
-  L("hatch4", "ladder", 15, "tween", 15, "main", "stern hatch ladder"),
-  L("hatch3", "ladder", 28, "tween", 28, "main", "aft hatch ladder"),
-  L("escape-low", "ladder", 8, "tank", 8, "tween", "escape trunk"),
-  L("escape-high", "ladder", 8, "tween", 8, "main", "escape trunk"),
-  L("boatdeck-ladder", "ladder", 33.6, "main", 33.6, "upper", "boat deck ladder"),
+  L("poop-ladder", "stairs", 14.3, "main", 12.6, "upper", "poop deck stairs"),
+  L("hatch4", "stairs", 17.2, "tween", 15, "main", "stern hatch stairs"),
+  L("hatch3", "stairs", 30.2, "tween", 28, "main", "aft hatch stairs"),
+  L("escape-low", "stairs", 10.5, "tank", 8, "tween", "escape stairs"),
+  L("escape-high", "stairs", 8, "tween", 10.2, "main", "escape stairs"),
+  L("boatdeck-ladder", "stairs", 31.9, "main", 33.6, "upper", "boat deck stairs"),
   L("engine-stairs", "stairs", 35.2, "tween", 37.8, "main", "engine room stairs"),
   L("engine-lower", "stairs", 41.6, "tank", 39.0, "tween", "engine room stairs"),
-  L("fiddley", "ladder", 47, "tween", 47, "main", "fiddley ladder"),
-  L("stokehold-ladder", "ladder", 52.6, "tank", 52.6, "tween", "stokehold ladder"),
+  L("fiddley", "stairs", 49.2, "tween", 47, "main", "fiddley stairs"),
+  L("stokehold-ladder", "stairs", 50.1, "tank", 52.6, "tween", "stokehold stairs"),
   L("officers-stairs", "stairs", 57.0, "main", 59.6, "upper", "companionway"),
-  L("bridge-ladder", "ladder", 57.6, "upper", 57.6, "bridge", "bridge ladder"),
-  L("fore-well-ladder", "ladder", 62.6, "main", 62.6, "upper", "bridge deck ladder"),
-  L("hatch2-low", "ladder", 68, "tank", 68, "tween", "fore hatch ladder"),
-  L("hatch2-high", "ladder", 68, "tween", 68, "main", "fore hatch ladder"),
-  L("hatch1-low", "ladder", 79, "tank", 79, "tween", "bow hatch ladder"),
-  L("hatch1-high", "ladder", 79, "tween", 79, "main", "bow hatch ladder"),
-  L("forecastle-ladder", "ladder", 83.4, "main", 83.4, "upper", "forecastle ladder"),
-  L("bosun-ladder", "ladder", 90, "tween", 90, "main", "store hatch"),
-  L("chain-ladder", "ladder", 87, "tank", 87, "tween", "chain locker ladder"),
+  L("bridge-ladder", "stairs", 61.0, "upper", 59.3, "bridge", "bridge stairs"),
+  L("fore-well-ladder", "stairs", 64.4, "main", 62.6, "upper", "bridge deck stairs"),
+  L("hatch2-low", "stairs", 70.5, "tank", 68, "tween", "fore hold stairs"),
+  L("hatch2-high", "stairs", 68, "tween", 65.8, "main", "fore hold stairs"),
+  L("hatch1-low", "stairs", 81.5, "tank", 79, "tween", "bow hold stairs"),
+  L("hatch1-high", "stairs", 79, "tween", 76.8, "main", "bow hold stairs"),
+  L("forecastle-ladder", "stairs", 81.7, "main", 83.4, "upper", "forecastle stairs"),
+  L("bosun-ladder", "stairs", 88.8, "tween", 90.6, "main", "store stairs"),
+  L("chain-ladder", "stairs", 89.5, "tank", 87, "tween", "chain locker stairs"),
 ];
 
 // Cargo hatches on the weather deck (drawn as coamings; later they can be stove in).
