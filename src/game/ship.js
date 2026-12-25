@@ -137,7 +137,7 @@ export const HATCHES = [
 // Portholes (scuttles) in the cabin sides, by room. Their glass sits 1.55 m above the floor.
 export const PORTHOLE_XS = {
   captain: [51.2, 54.8], mess: [35.4, 37.6], galley: [42.8], saloon: [50.6, 52.5, 54.4],
-  cabins: [57.2, 60.6], focsle: [86, 88.2, 90.4, 92.6], radio: [43.2], steering: [3.2, 5.4],
+  cabins: [58.1, 60.6], focsle: [86, 88.2, 90.4, 92.6], radio: [43.2], steering: [3.2, 5.4],
 };
 
 export const FIXTURES = [

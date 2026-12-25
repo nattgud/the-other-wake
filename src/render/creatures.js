@@ -488,22 +488,3 @@ export function drawCarried(ctx, player) {
 }
 
 // The forecastle gun itself: a 4-inch on a pedestal, trained forward.
-export function drawDeckGun(ctx, x, y, recoil) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = "#30353a";
-  ctx.fillRect(-0.35, 0, 0.7, 0.9);
-  ctx.fillStyle = "#3d444a";
-  ctx.fillRect(-0.9, 0.9, 1.6, 0.55);
-  ctx.fillStyle = "#2a2f33";
-  ctx.fillRect(0.5 - recoil * 0.4, 1.05, 2.6, 0.22);
-  // shield
-  ctx.fillStyle = "#454c52";
-  ctx.beginPath();
-  ctx.moveTo(0.4, 0.7);
-  ctx.lineTo(0.55, 1.9);
-  ctx.lineTo(0.75, 1.9);
-  ctx.lineTo(0.7, 0.7);
-  ctx.fill();
-  ctx.restore();
-}

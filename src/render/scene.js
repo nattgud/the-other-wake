@@ -8,9 +8,13 @@ import { COMPARTMENTS, STATIONS, soundingDepth, waterLevel } from "../game/syste
 import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
-import { drawBoarders, drawCarried, drawDeckGun, drawLimbs, drawMan, drawShots, drawWetTrails } from "./creatures.js";
+import { drawBoarders, drawCarried, drawLimbs, drawMan, drawShots, drawWetTrails } from "./creatures.js";
 import { drawCrew } from "./crew.js";
 import { drawBirds } from "./birds.js";
+import { drawBridgeRoom } from "./bridge.js";
+import { drawDeckGun, drawMast, drawScrew, drawShipsBell, paintedAnchor, paintedBollards, paintedBridgeTop, paintedForecastle, paintedFunnel, paintedHandPump, paintedHatch, paintedLifeboat, paintedLights, paintedRudder, paintedVentilator, paintedWinch } from "./deckgear.js";
+import { drawPaintedShaft } from "./lowerdecks.js";
+import { drawQuarters } from "./quarters.js";
 import { drawBulkheadPainted, drawBulwark, drawCabinDoor, drawDeck, drawRailing, drawRoof, drawStairs } from "./fittings.js";
 import { drawEngineRoom, drawEngineRoomFloor, drawEngineRoomWall, steamLine } from "./engineroom.js";
 import { drawBoilerFront, drawCoalPile, drawSparks, drawStokeholdFloor, drawStokeholdMask, drawStokeholdWall } from "./stokehold.js";
@@ -597,20 +601,7 @@ function drawColossus(ctx, view) {
 function drawRigging(ctx, conditions, time) {
   const sway = conditions.weather.wind * 0.004;
   ctx.lineCap = "round";
-  // Masts with topmasts and crosstrees
-  for (const mx of [24, 74]) {
-    poly(ctx, [[mx - 0.22, FLOORS.main], [mx + 0.22, FLOORS.main], [mx + 0.15, 16], [mx - 0.15, 16]], "#3a3631");
-    poly(ctx, [[mx - 0.09, 16], [mx + 0.09, 16], [mx + 0.05, 23.5], [mx - 0.05, 23.5]], "#4a4038");
-    rect(ctx, mx - 0.9, 15.8, mx + 0.9, 16.05, "#3a3631");
-    // Derrick booms resting in crutches toward each hatch
-    for (const dir of [-1, 1]) {
-      line(ctx, mx + dir * 0.2, FLOORS.main + 1.4, mx + dir * 6.5, FLOORS.main + 2.6, "#4b4136", 0.16);
-      line(ctx, mx + dir * 6.5, FLOORS.main + 2.6, mx + dir * 6.5, FLOORS.main, "#3a3631", 0.08);
-      line(ctx, mx, 15.8, mx + dir * 6.5, FLOORS.main + 2.65, "rgba(30,28,26,0.9)", 0.035);
-    }
-    // Masthead lamp bracket
-    rect(ctx, mx + 0.15, 7.35, mx + 0.5, 7.42, IRON);
-  }
+  for (const mx of [24, 74]) drawMast(ctx, mx);
   // Stays and shrouds
   const stays = [
     [74, 23.3, 96.6, 7.2], [74, 15.9, 84, FLOORS.upper + 1], [74, 15.9, 63, FLOORS.upper + 1],
@@ -661,18 +652,7 @@ function drawFunnel(ctx, conditions, time, fx) {
   const base = FLOORS.upper;
   const top = 15.4;
   const rake = -0.9;
-  const shape = [[44.9, base], [48.5, base], [48.5 + rake, top], [44.9 + rake, top]];
-  poly(ctx, shape, "#b8955a");
-  ctx.save();
-  ctx.clip();
-  rect(ctx, 40, 13.5, 52, top + 1, "#161616");
-  rect(ctx, 40, 12.6, 52, 13.1, "#7a1c18");
-  for (let y = base + 1; y < top; y += 1.4) rect(ctx, 40, y, 52, y + 0.04, "rgba(0,0,0,0.25)");
-  rect(ctx, 47.6 + rake * 0.4, base, 48.6, top, "rgba(0,0,0,0.18)");
-  ctx.restore();
-  // Whistle and steam pipe
-  line(ctx, 48.3, base + 0.5, 48.3 + rake * 0.8, 13.3, BRASS, 0.08);
-  rect(ctx, 48.0 + rake * 0.8, 13.3, 48.6 + rake * 0.8, 13.75, BRASS);
+  if (!paintedFunnel(ctx, top, rake)) drawPlainFunnel(ctx, base, top, rake);
   // Smoke: soft puffs carried aft by the wind of the ship's passage, spreading as they go
   const wind = conditions.weather.wind;
   const life = 9;
@@ -701,6 +681,21 @@ function drawFunnel(ctx, conditions, time, fx) {
   }
 }
 
+function drawPlainFunnel(ctx, base, top, rake) {
+  const shape = [[44.9, base], [48.5, base], [48.5 + rake, top], [44.9 + rake, top]];
+  poly(ctx, shape, "#b8955a");
+  ctx.save();
+  ctx.clip();
+  rect(ctx, 40, 13.5, 52, top + 1, "#161616");
+  rect(ctx, 40, 12.6, 52, 13.1, "#7a1c18");
+  for (let y = base + 1; y < top; y += 1.4) rect(ctx, 40, y, 52, y + 0.04, "rgba(0,0,0,0.25)");
+  rect(ctx, 47.6 + rake * 0.4, base, 48.6, top, "rgba(0,0,0,0.18)");
+  ctx.restore();
+  // Whistle and steam pipe
+  line(ctx, 48.3, base + 0.5, 48.3 + rake * 0.8, 13.3, BRASS, 0.08);
+  rect(ctx, 48.0 + rake * 0.8, 13.3, 48.6 + rake * 0.8, 13.75, BRASS);
+}
+
 function hullPath(ctx) {
   ctx.beginPath();
   HULL_OUTLINE.forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -708,7 +703,13 @@ function hullPath(ctx) {
 }
 
 function drawHullBody(ctx, textures) {
-  // Solid structure where there is no room (double bottom, peaks, tanks).
+  // Solid structure where there is no room (double bottom, peaks, tanks). Above the well
+  // decks there is only sky: the hull steps down there between the raised ends.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-5, KEEL_Y - 2, 110, 30);
+  wellDecks(ctx);
+  ctx.clip("evenodd");
   hullPath(ctx);
   ctx.fillStyle = "#202224";
   ctx.fill();
@@ -723,6 +724,11 @@ function drawHullBody(ctx, textures) {
   rect(ctx, 0, KEEL_Y, 97, FLOORS.tank, "#1a1b1d");
   for (let x = 8.6; x < 86; x += 0.61 * 2) rect(ctx, x, KEEL_Y + 0.12, x + 0.07, FLOORS.tank - 0.05, "#2b2d30");
   ctx.restore();
+  ctx.restore();
+}
+
+function wellDecks(ctx) {
+  for (const room of ROOMS) if (room.kind === "welldeck") ctx.rect(room.x0, room.y, room.x1 - room.x0, 20);
 }
 
 function drawHullShell(ctx) {
@@ -731,7 +737,10 @@ function drawHullShell(ctx) {
   ctx.save();
   ctx.beginPath();
   ctx.rect(-5, -0.15, 110, 30);
-  ctx.clip();
+  // The deckhouses stand inboard of the sheer line: it must not run through their rooms
+  for (const room of ROOMS) if (room.floor === "upper" && !room.open) ctx.rect(room.x0, room.y, room.x1 - room.x0, room.ceil - room.y);
+  wellDecks(ctx);
+  ctx.clip("evenodd");
   hullPath(ctx);
   ctx.strokeStyle = "#0e0f10";
   ctx.lineWidth = 0.3;
@@ -758,24 +767,11 @@ function drawHullShell(ctx) {
 }
 
 function drawRudderAndScrew(ctx, crank) {
-  // Rudder
-  poly(ctx, [[2.6, -1.0], [2.6, -5.9], [1.0, -5.6], [0.9, -1.6]], "#5f2219", "#2a0d08", 0.05);
-  line(ctx, 2.7, -0.9, 2.7, FLOORS.main, IRON, 0.14);
-  // Propeller: four blades seen edge-on as they turn
-  const hubX = 3.7;
-  const hubY = -4.3;
-  const angle = crank;
-  line(ctx, hubX, hubY, 8, hubY, "#3a3b3d", 0.24);
-  for (let blade = 0; blade < 4; blade += 1) {
-    const a = angle + (blade * TAU) / 4;
-    const span = Math.cos(a) * 1.75;
-    const width = 0.18 + Math.abs(Math.sin(a)) * 0.35;
-    ctx.beginPath();
-    ctx.ellipse(hubX - 0.05, hubY + span / 2, width, Math.abs(span / 2) + 0.05, 0, 0, TAU);
-    ctx.fillStyle = Math.sin(a) > 0 ? "#9c7a3c" : "#7d6230";
-    ctx.fill();
+  if (!paintedRudder(ctx)) {
+    poly(ctx, [[2.6, -1.0], [2.6, -5.9], [1.0, -5.6], [0.9, -1.6]], "#5f2219", "#2a0d08", 0.05);
+    line(ctx, 2.7, -0.9, 2.7, FLOORS.main, IRON, 0.14);
   }
-  circle(ctx, hubX, hubY, 0.3, "#8a6c34");
+  drawScrew(ctx, 3.7, -4.3, crank);
 }
 
 // ───────────────────────────── rooms ─────────────────────────────
@@ -789,6 +785,11 @@ function drawRoomInterior(ctx, room, textures, conditions, time, state) {
     ROOM_PROPS[room.kind]?.(ctx, room, textures, time, conditions, state);
     return;
   }
+  if (drawBridgeRoom(ctx, room, WINDOWS, outsideGlassColour(conditions, 9), time, state)) {
+    if (room.id === "chartroom") drawSounder(ctx, state, false);
+    return;
+  }
+  if (drawQuarters(ctx, room, PORTHOLES[room.id] ?? [], (y) => outsideGlassColour(conditions, y), time, state, conditions)) return;
   const texture = textures[WALL_TEXTURE[room.kind] ?? "cream"];
   ctx.fillStyle = texture.pattern;
   ctx.fillRect(room.x0, room.y, room.x1 - room.x0, room.ceil - room.y);
@@ -1335,6 +1336,7 @@ function drawBoiler(ctx, time, systems) {
 }
 
 function drawShaft(ctx, crank, bearing) {
+  if (drawPaintedShaft(ctx, crank, bearing)) return;
   const y = FLOORS.tank + 0.75;
   rect(ctx, 6, y - 0.17, 34.2, y + 0.17, "#6a6e70");
   rect(ctx, 6, y + 0.08, 34.2, y + 0.13, "rgba(255,255,255,0.18)");
@@ -1372,7 +1374,11 @@ function drawStructure(ctx, state, visible) {
     }
     // Deckhead/roof over enclosed rooms that are topped by open deck or nothing
     if (!room.open) {
-      const above = ROOMS.some((other) => other.y === room.ceil && other.x0 < room.x1 && other.x1 > room.x0);
+      const over = ROOMS.filter((other) => other.y === room.ceil && other.x0 < room.x1 && other.x1 > room.x0);
+      const above = over.length > 0;
+      // The captain's cabin reaches out from under the bridge
+      const from = Math.min(...over.map((other) => other.x0));
+      if (above && from > room.x0) drawRoof(ctx, { ...room, x1: from - 0.18 });
       if (!above && !drawRoof(ctx, room)) {
         rect(ctx, room.x0 - 0.1, room.ceil, room.x1 + 0.1, room.ceil + 0.18, "#2a2b2c");
         rect(ctx, room.x0 - 0.1, room.ceil + 0.14, room.x1 + 0.1, room.ceil + 0.2, "#d8d2c0");
@@ -1457,6 +1463,7 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
   }
   // Hatches with tarpaulins, battens and wedges
   for (const hatch of HATCHES) {
+    if (paintedHatch(ctx, hatch)) continue;
     const y = FLOORS.main;
     rect(ctx, hatch.x0, y, hatch.x1, y + 0.75, "#2a2c2e");
     ctx.fillStyle = textures.tarp.pattern;
@@ -1470,6 +1477,8 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
     rect(ctx, hatch.x0, y + 0.5, hatch.x1, y + 0.58, "#4a4a48");
     for (let x = hatch.x0 + 0.3; x < hatch.x1; x += 0.9) rect(ctx, x, y + 0.45, x + 0.12, y + 0.62, "#5a4a32");
   }
+  for (const mx of [24, 74]) paintedWinch(ctx, mx);
+  paintedHandPump(ctx, STATIONS.handpump.x);
   // Rails on the open decks
   for (const room of ROOMS) {
     if (!room.open || room.x1 < visible.x0 - 2 || room.x0 > visible.x1 + 2) continue;
@@ -1485,6 +1494,7 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
   drawLifeboat(ctx, 57.2, 62.6, FLOORS.upper + 0.55, time, conditions);
   // Ventilator cowls
   for (const [vx, vy, h] of [[44.4, FLOORS.upper, 1.9], [49.6, FLOORS.upper, 1.6], [22.4, FLOORS.main, 1.6], [72.2, FLOORS.main, 1.6], [86.6, FLOORS.upper, 1.2]]) {
+    if (paintedVentilator(ctx, vx, vy, h)) continue;
     rect(ctx, vx - 0.18, vy, vx + 0.18, vy + h, "#c9c2b0");
     ctx.beginPath();
     ctx.ellipse(vx + 0.2, vy + h + 0.1, 0.35, 0.42, -0.3, 0, TAU);
@@ -1497,22 +1507,22 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
   }
   // Forecastle: windlass, bell, bitts, and the anchor in its hawse
   const fy = FLOORS.upper;
-  rect(ctx, 87.6, fy, 89.4, fy + 0.35, "#2a2c2e");
-  circle(ctx, 88.5, fy + 0.75, 0.42, "#3a3d40", "#202224", 0.06);
-  circle(ctx, 88.5, fy + 0.75, 0.15, "#6a6e70");
-  line(ctx, 88.9, fy + 0.6, 94.5, fy + 0.05, "#3a2a20", 0.09);
-  line(ctx, 91.7, fy, 91.7, fy + 1.4, "#3a3a38", 0.08);
-  line(ctx, 92.3, fy, 92.3, fy + 1.4, "#3a3a38", 0.08);
-  rect(ctx, 91.6, fy + 1.4, 92.4, fy + 1.5, "#3a3a38");
+  if (!paintedForecastle(ctx)) {
+    rect(ctx, 87.6, fy, 89.4, fy + 0.35, "#2a2c2e");
+    circle(ctx, 88.5, fy + 0.75, 0.42, "#3a3d40", "#202224", 0.06);
+    circle(ctx, 88.5, fy + 0.75, 0.15, "#6a6e70");
+    line(ctx, 88.9, fy + 0.6, 94.5, fy + 0.05, "#3a2a20", 0.09);
+    line(ctx, 91.7, fy, 91.7, fy + 1.4, "#3a3a38", 0.08);
+    line(ctx, 92.3, fy, 92.3, fy + 1.4, "#3a3a38", 0.08);
+    rect(ctx, 91.6, fy + 1.4, 92.4, fy + 1.5, "#3a3a38");
+  }
   const ringing = state.story?.active.some((ev) => ev.type === "bell");
   const bellSwing = Math.sin(time * 1.4) * 0.05 * conditions.weather.waves + (ringing ? Math.sin(time * 0.9 * Math.PI) * 0.5 : 0);
-  ctx.save();
-  ctx.translate(92, fy + 1.4);
-  ctx.rotate(bellSwing);
-  poly(ctx, [[-0.12, 0], [0.12, 0], [0.2, -0.38], [-0.2, -0.38]], BRASS);
-  ctx.restore();
-  drawAnchor(ctx, 94.4, 2.4);
-  for (const bx of [3.5, 9.5, 85.2, 94.0]) {
+  drawShipsBell(ctx, bellSwing);
+  // Forward of the fo'c'sle bulkhead, so it does not hang in the middle of the room
+  if (!paintedAnchor(ctx, 95.62, 3.7)) drawAnchor(ctx, 95.62, 3.7);
+  for (const bx of [3.5, 9.5, 85.2, 90.6]) {
+    if (paintedBollards(ctx, bx)) continue;
     const by = FLOORS.upper;
     rect(ctx, bx - 0.25, by, bx - 0.05, by + 0.5, "#2a2c2e");
     rect(ctx, bx + 0.05, by, bx + 0.25, by + 0.5, "#2a2c2e");
@@ -1521,11 +1531,14 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
   const railed = drawRailing(ctx, 52, 60, BRIDGE_ROOF + 0.18);
   if (!railed) line(ctx, 52, BRIDGE_ROOF + 0.9, 60, BRIDGE_ROOF + 0.9, "#c9c2b0", 0.05);
   for (let x = railed ? 61 : 52.1; x <= 60; x += 1.3) line(ctx, x, BRIDGE_ROOF + 0.1, x, BRIDGE_ROOF + 0.92, "#a8a294", 0.05);
-  rect(ctx, 56.3, BRIDGE_ROOF + 0.1, 56.6, BRIDGE_ROOF + 1.0, DARKWOOD);
-  ctx.beginPath();
-  ctx.ellipse(56.45, BRIDGE_ROOF + 1.1, 0.22, 0.14, 0, 0, Math.PI);
-  ctx.fillStyle = BRASS;
-  ctx.fill();
+  if (!paintedBridgeTop(ctx)) {
+    rect(ctx, 56.3, BRIDGE_ROOF + 0.1, 56.6, BRIDGE_ROOF + 1.0, DARKWOOD);
+    ctx.beginPath();
+    ctx.ellipse(56.45, BRIDGE_ROOF + 1.1, 0.22, 0.14, 0, 0, Math.PI);
+    ctx.fillStyle = BRASS;
+    ctx.fill();
+  }
+  if (paintedLights(ctx)) return;
   rect(ctx, 60.0, 8.85, 60.5, 9.35, "#1a1c1e");
   rect(ctx, 60.12, 8.95, 60.38, 9.25, "#2a8a4a");
   // Steaming light box on the poop: stern light
@@ -1534,6 +1547,7 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
 }
 
 function drawLifeboat(ctx, x0, x1, y, time, conditions) {
+  if (paintedLifeboat(ctx, x0, x1, y)) return;
   // Davits
   for (const dx of [x0 + 0.3, x1 - 0.3]) {
     ctx.beginPath();
@@ -1566,13 +1580,13 @@ function drawLifeboat(ctx, x0, x1, y, time, conditions) {
 }
 
 function drawAnchor(ctx, x, y) {
-  line(ctx, x, y, x, y - 1.3, "#2a2c2e", 0.14);
+  line(ctx, x, y, x, y - 1.3, "#4c5054", 0.14);
   ctx.beginPath();
   ctx.arc(x, y - 1.0, 0.5, Math.PI * 0.15, Math.PI * 0.85, true);
-  ctx.strokeStyle = "#2a2c2e";
+  ctx.strokeStyle = "#4c5054";
   ctx.lineWidth = 0.14;
   ctx.stroke();
-  line(ctx, x - 0.35, y - 0.15, x + 0.35, y - 0.15, "#2a2c2e", 0.1);
+  line(ctx, x - 0.35, y - 0.15, x + 0.35, y - 0.15, "#4c5054", 0.1);
   circle(ctx, x, y + 0.1, 0.32, "#151617");
 }
 
@@ -1889,7 +1903,7 @@ function drawHatchDamage(ctx, state, conditions, time) {
     ctx.lineTo(ex - 0.8 - torn * 0.2, y + 0.1 + flap * 1.2);
     ctx.quadraticCurveTo(ex - 0.3, y + 0.25 + flap * 0.5, ex + 0.2, y);
     ctx.closePath();
-    ctx.fillStyle = "#3a3a2a";
+    ctx.fillStyle = "#5c5e44"; // the painted tarpaulin's own colour
     ctx.fill();
     // Loose battens
     for (let b = 0; b < 3 * (1 - integrity); b += 1) {
@@ -1897,7 +1911,7 @@ function drawHatchDamage(ctx, state, conditions, time) {
       ctx.save();
       ctx.translate(bx, FLOORS.main + 0.05);
       ctx.rotate(0.2 + b * 0.4);
-      rect(ctx, -0.35, 0, 0.35, 0.07, "#5a4a32");
+      rect(ctx, -0.35, 0, 0.35, 0.07, "#8a6a42");
       ctx.restore();
     }
   }

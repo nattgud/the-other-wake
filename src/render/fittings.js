@@ -6,13 +6,13 @@ import { hash } from "../game/world.js";
 import { box, getSurfaces, pipe, rivet, rivets, sheet, tile, upright, vertical, weep } from "./metal.js";
 
 const TAU = Math.PI * 2;
-const TEAK = [138, 98, 58];
-const MAHOGANY = [104, 52, 30];
+export const TEAK = [138, 98, 58];
+export const MAHOGANY = [104, 52, 30];
 const DEAL = [104, 84, 60];
-const LIT = "rgba(255,244,218,0.28)";
+export const LIT = "rgba(255,244,218,0.28)";
 const painted = new Map();
 
-function piece(ctx, key, x0, y0, x1, y1, paint) {
+export function piece(ctx, key, x0, y0, x1, y1, paint) {
   const t = getSurfaces();
   if (!t) return false;
   let canvas = painted.get(key);
@@ -29,7 +29,7 @@ function piece(ctx, key, x0, y0, x1, y1, paint) {
 const n10 = (v) => Math.round(v * 10) + 500;
 
 // ───────────────────────────── timber and bars ─────────────────────────────
-function plank(c, x0, y0, x1, y1, colour, seed, along = true) {
+export function plank(c, x0, y0, x1, y1, colour, seed, along = true) {
   const k = 0.82 + hash(seed, 1) * 0.36;
   box(c, x0, y0, x1, y1, `rgb(${colour.map((v) => Math.round(v * k)).join(",")})`);
   const across = along ? y1 - y0 : x1 - x0;
@@ -41,7 +41,7 @@ function plank(c, x0, y0, x1, y1, colour, seed, along = true) {
   }
 }
 
-function stroke(c, points, colour, width) {
+export function stroke(c, points, colour, width) {
   c.beginPath();
   points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
   c.strokeStyle = colour;
@@ -49,7 +49,7 @@ function stroke(c, points, colour, width) {
   c.stroke();
 }
 
-function shape(c, points, fill) {
+export function shape(c, points, fill) {
   c.beginPath();
   points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
   c.closePath();
@@ -57,7 +57,7 @@ function shape(c, points, fill) {
   c.fill();
 }
 
-function shadowed(c, blur, draw) {
+export function shadowed(c, blur, draw) {
   c.save();
   c.shadowColor = "rgba(0,0,0,0.7)";
   c.shadowBlur = blur;
@@ -74,7 +74,14 @@ const PAINTS = {
   teak: { bar: "#a3743f", under: "#5a3a1c" },
 };
 
-function bar(c, points, width, paint) {
+export function disc(c, x, y, r, fill) {
+  c.beginPath();
+  c.arc(x, y, r, 0, TAU);
+  c.fillStyle = fill;
+  c.fill();
+}
+
+export function bar(c, points, width, paint) {
   c.save();
   c.lineCap = "round";
   pipe(c, points, width, PAINTS[paint].bar, PAINTS[paint].under);
