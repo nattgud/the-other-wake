@@ -9,6 +9,11 @@ import { getTextures } from "./textures.js";
 import { drawWatchkeeper, drawLantern } from "./people.js";
 import { STORY_SPOTS } from "../game/story.js";
 import { drawBoarders, drawCarried, drawDeckGun, drawLimbs, drawMan, drawShots, drawWetTrails } from "./creatures.js";
+import { drawCrew } from "./crew.js";
+import { drawBirds } from "./birds.js";
+import { drawBulkheadPainted, drawBulwark, drawCabinDoor, drawDeck, drawRailing, drawRoof, drawStairs } from "./fittings.js";
+import { drawEngineRoom, drawEngineRoomFloor, drawEngineRoomWall, steamLine } from "./engineroom.js";
+import { drawBoilerFront, drawCoalPile, drawSparks, drawStokeholdFloor, drawStokeholdMask, drawStokeholdWall } from "./stokehold.js";
 import { ARMS } from "../game/combat.js";
 import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPasserBelow, drawPasserRidge, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
@@ -128,11 +133,18 @@ export function drawWorld(layers, view, state, conditions, fx) {
   }
   drawBreaches(ctx, state, time, visible);
   drawMachinery(ctx, textures, time, visible, fx.crank, state);
-  drawStructure(ctx, textures, visible);
+  drawStructure(ctx, state, visible);
+  if (visible.x1 > 43 && visible.x0 < 55) drawStokeholdFloor(ctx);
+  if (visible.x1 > 33 && visible.x0 < 45) drawEngineRoomFloor(ctx);
   drawDeckFittings(ctx, textures, conditions, time, visible, state);
   drawHatchDamage(ctx, state, conditions, time);
   drawStoryProps(ctx, state, time);
-  for (const connector of CONNECTORS) drawConnector(ctx, connector);
+  drawBirds(ctx, state, time, visible);
+  for (const connector of CONNECTORS) {
+    const { bottom, top } = connector;
+    if (Math.max(bottom.x, top.x) < visible.x0 - 2 || Math.min(bottom.x, top.x) > visible.x1 + 2) continue;
+    if (connector.kind === "ladder" || !drawStairs(ctx, connector)) drawConnector(ctx, connector);
+  }
   drawLamps(ctx, state, conditions, time, visible);
   for (const lantern of state.lanterns) {
     if (lantern.fallen) {
@@ -148,6 +160,7 @@ export function drawWorld(layers, view, state, conditions, fx) {
   drawFires(ctx, state, time, visible, false);
   drawWetTrails(ctx, state, time);
   drawDeckGun(ctx, ARMS.gun.x + 0.6, ARMS.gun.y, Math.max(0, 1 - (time - (fx.gunAt ?? -9)) * 3));
+  drawCrew(ctx, state, time);
   for (const player of fx.players) {
     if (player.down) {
       // Thrown flat on the plates
@@ -772,6 +785,10 @@ function drawRoomInterior(ctx, room, textures, conditions, time, state) {
     drawImageUpright(ctx, custom.image, room.x0, room.y, room.x1, room.ceil);
     return;
   }
+  if (drawStokeholdWall(ctx, room) || drawEngineRoomWall(ctx, room)) {
+    ROOM_PROPS[room.kind]?.(ctx, room, textures, time, conditions, state);
+    return;
+  }
   const texture = textures[WALL_TEXTURE[room.kind] ?? "cream"];
   ctx.fillStyle = texture.pattern;
   ctx.fillRect(room.x0, room.y, room.x1 - room.x0, room.ceil - room.y);
@@ -1047,6 +1064,7 @@ const ROOM_PROPS = {
   cabins(ctx, room) {
     const y = room.y;
     for (const dx of [56.4, 59.4]) {
+      if (drawCabinDoor(ctx, dx, y)) continue;
       rect(ctx, dx, y, dx + 0.85, y + 1.95, "#6b4a2a");
       rect(ctx, dx + 0.05, y + 0.05, dx + 0.8, y + 1.9, "#7a5634");
       circle(ctx, dx + 0.7, y + 1.0, 0.04, BRASS);
@@ -1155,7 +1173,7 @@ const ROOM_PROPS = {
     const y = room.y;
     // Coal on the plates by the bunker door: as big as the pile really is
     const pile = Math.min(1, (state?.systems.coalPile ?? 30) / 40);
-    if (pile > 0.01) {
+    if (!drawCoalPile(ctx, state?.systems.coalPile ?? 30) && pile > 0.01) {
       ctx.beginPath();
       ctx.moveTo(54 - 0.6 - pile * 2.6, y);
       ctx.quadraticCurveTo(53.2, y + 0.2 + pile * 1.1, 54, y + 0.1 + pile * 0.9);
@@ -1218,7 +1236,7 @@ function drawCargo(ctx, room, textures) {
 
 // ───────────────────────────── machinery ─────────────────────────────
 function drawMachinery(ctx, textures, time, visible, crank, state) {
-  if (visible.x1 > 33 && visible.x0 < 45) drawEngine(ctx, time, crank, state.systems.pressure);
+  if (visible.x1 > 33 && visible.x0 < 45 && !drawEngineRoom(ctx, time, crank, state.systems)) drawEngine(ctx, time, crank, state.systems.pressure);
   if (visible.x1 > 43 && visible.x0 < 55) drawBoiler(ctx, time, state.systems);
   if (visible.x1 > 5 && visible.x0 < 35) drawShaft(ctx, crank, state.systems.bearing);
 }
@@ -1267,9 +1285,8 @@ function drawEngine(ctx, time, crank, pressure) {
   }
 }
 
-function drawBoiler(ctx, time, systems) {
+function drawPlainBoilerFront(ctx, time, systems) {
   const floor = FLOORS.tank;
-  // Scotch boiler shell: the stokehold sees its front with three furnaces
   roundRect(ctx, 45.1, floor + 0.4, 52.9, FLOORS.tween + 1.3, 1.2, "#3a3632", "#24211e", 0.08);
   for (let s = 45.6; s < 52.6; s += 0.9) rect(ctx, s, floor + 0.6, s + 0.05, FLOORS.tween + 1.0, "rgba(0,0,0,0.2)");
   rect(ctx, 45.1, floor + 0.4, 52.9, floor + 0.6, "#24211e");
@@ -1289,21 +1306,32 @@ function drawBoiler(ctx, time, systems) {
     rect(ctx, fx - 0.3, floor + 2.15, fx + 0.3, floor + 2.27, "rgba(0,0,0,0.5)");
     rect(ctx, fx - 0.3, floor + 2.15, fx - 0.3 + 0.6 * fuel, floor + 2.27, fuel < 0.3 ? "#c8502a" : "#c9a24f");
   });
+}
+
+function drawBoiler(ctx, time, systems) {
+  const floor = FLOORS.tank;
+  // Scotch boiler shell: the stokehold sees its front with three furnaces
+  const painted = drawBoilerFront(ctx, time, systems);
+  if (!painted) drawPlainBoilerFront(ctx, time, systems);
   // Gauge glass and pressure gauge
   rect(ctx, 52.3, FLOORS.tween - 1.0, 52.42, FLOORS.tween + 0.2, "#9ab0b8");
   circle(ctx, 45.8, FLOORS.tween + 0.4, 0.2, "#e6e0cc", BRASS, 0.04);
   const needle = Math.PI * 1.25 - (systems.pressure / 220) * Math.PI * 1.5;
   line(ctx, 45.8, FLOORS.tween + 0.4, 45.8 + Math.cos(needle) * 0.15, FLOORS.tween + 0.4 + Math.sin(needle) * 0.15, "#7a1c18", 0.025);
   // Main steam pipe to the engine
-  line(ctx, 46.0, FLOORS.tween + 1.3, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
-  line(ctx, 44.6, FLOORS.tween + 2.45, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
+  if (painted) steamLine(ctx, [[46.0, FLOORS.tween + 1.3], [46.0, FLOORS.tween + 2.45], [44.0, FLOORS.tween + 2.45]]);
+  else {
+    line(ctx, 46.0, FLOORS.tween + 1.3, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
+    line(ctx, 44.6, FLOORS.tween + 2.45, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
+  }
   // Safety valve: a pipe down from the steam dome to a lever a man can reach
   line(ctx, 53.25, FLOORS.tween + 1.1, 53.25, floor + 1.5, "#6a6258", 0.1);
   const shake = systems.valveStuck ? Math.sin(time * 40) * 0.04 : 0;
   line(ctx, 53.25, floor + 1.5, 53.75 + shake, floor + 1.15, systems.valveStuck ? "#c8502a" : BRASS, 0.07);
   circle(ctx, 53.25, floor + 1.5, 0.09, "#3a3632");
   // Uptake rising through the boiler tops to the casing
-  rect(ctx, 45.6, FLOORS.tween + 1.3, 48.2, FLOORS.main, "#2e3230");
+  if (!painted) rect(ctx, 45.6, FLOORS.tween + 1.3, 48.2, FLOORS.main, "#2e3230");
+  else drawSparks(ctx, time, systems);
 }
 
 function drawShaft(ctx, crank, bearing) {
@@ -1326,12 +1354,14 @@ function drawShaft(ctx, crank, bearing) {
 }
 
 // ───────────────────────────── structure ─────────────────────────────
-function drawStructure(ctx, textures, visible) {
+function drawStructure(ctx, state, visible) {
   // Deck slabs
   for (const room of ROOMS) {
     if (room.x1 < visible.x0 - 2 || room.x0 > visible.x1 + 2) continue;
     const grating = room.kind === "engine-upper" || room.kind === "boiler-top";
-    if (grating) {
+    if (drawDeck(ctx, room)) {
+      // Painted in detail
+    } else if (grating) {
       rect(ctx, room.x0, room.y - 0.08, room.x1, room.y, "#4a4c4a");
       for (let x = room.x0; x < room.x1; x += 0.18) rect(ctx, x, room.y - 0.2, x + 0.05, room.y - 0.08, "#3a3c3a");
       rect(ctx, room.x0, room.y + 0.95, room.x1, room.y + 1.0, "#8a8a80");
@@ -1343,7 +1373,7 @@ function drawStructure(ctx, textures, visible) {
     // Deckhead/roof over enclosed rooms that are topped by open deck or nothing
     if (!room.open) {
       const above = ROOMS.some((other) => other.y === room.ceil && other.x0 < room.x1 && other.x1 > room.x0);
-      if (!above) {
+      if (!above && !drawRoof(ctx, room)) {
         rect(ctx, room.x0 - 0.1, room.ceil, room.x1 + 0.1, room.ceil + 0.18, "#2a2b2c");
         rect(ctx, room.x0 - 0.1, room.ceil + 0.14, room.x1 + 0.1, room.ceil + 0.2, "#d8d2c0");
       }
@@ -1358,16 +1388,17 @@ function drawStructure(ctx, textures, visible) {
       if (room.open && (!neighbour || neighbour.open)) continue;
       if (side > 0 && neighbour && !neighbour.open && !room.open) {
         // Shared bulkhead: draw once from the left room
-        drawBulkhead(ctx, x, room.y, Math.max(room.ceil, neighbour.ceil), door);
+        drawBulkhead(ctx, x, room.y, Math.max(room.ceil, neighbour.ceil), door, !state.systems.wtDoorOpen);
       } else if (!room.open) {
-        drawBulkhead(ctx, x, room.y, room.ceil, door && neighbour ? door : null);
+        drawBulkhead(ctx, x, room.y, room.ceil, door && neighbour ? door : null, !state.systems.wtDoorOpen);
       }
     }
   }
   drawHullShell(ctx);
 }
 
-function drawBulkhead(ctx, x, y0, y1, door) {
+function drawBulkhead(ctx, x, y0, y1, door, shut) {
+  if (drawBulkheadPainted(ctx, x, y0, y1, door, shut)) return;
   const w = 0.16;
   if (!door) {
     rect(ctx, x - w / 2, y0 - 0.2, x + w / 2, y1, "#2c2d2f");
@@ -1418,6 +1449,7 @@ function drawConnector(ctx, connector) {
 function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
   // Far-side bulwarks along the well decks, with freeing ports
   for (const [x0, x1] of [[12, 34], [62, 84]]) {
+    if (drawBulwark(ctx, x0, x1)) continue;
     rect(ctx, x0, FLOORS.main, x1, FLOORS.main + 1.05, "#1e2022");
     rect(ctx, x0, FLOORS.main + 1.0, x1, FLOORS.main + 1.12, "#5a4a38");
     for (let x = x0 + 1; x < x1; x += 2.6) rect(ctx, x, FLOORS.main + 0.04, x + 0.8, FLOORS.main + 0.3, "#0e1012");
@@ -1443,6 +1475,7 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
     if (!room.open || room.x1 < visible.x0 - 2 || room.x0 > visible.x1 + 2) continue;
     if (room.kind === "welldeck") continue;
     const y = room.y;
+    if (drawRailing(ctx, room.x0, room.x1, y)) continue;
     line(ctx, room.x0, y + 1.0, room.x1, y + 1.0, "#c9c2b0", 0.05);
     line(ctx, room.x0, y + 0.5, room.x1, y + 0.5, "#8a847a", 0.03);
     for (let x = room.x0 + 0.1; x <= room.x1; x += 1.3) line(ctx, x, y, x, y + 1.02, "#a8a294", 0.05);
@@ -1485,8 +1518,9 @@ function drawDeckFittings(ctx, textures, conditions, time, visible, state) {
     rect(ctx, bx + 0.05, by, bx + 0.25, by + 0.5, "#2a2c2e");
   }
   // Bridge: monkey island rail, standard compass, sidelight
-  line(ctx, 52, BRIDGE_ROOF + 0.9, 60, BRIDGE_ROOF + 0.9, "#c9c2b0", 0.05);
-  for (let x = 52.1; x <= 60; x += 1.3) line(ctx, x, BRIDGE_ROOF + 0.1, x, BRIDGE_ROOF + 0.92, "#a8a294", 0.05);
+  const railed = drawRailing(ctx, 52, 60, BRIDGE_ROOF + 0.18);
+  if (!railed) line(ctx, 52, BRIDGE_ROOF + 0.9, 60, BRIDGE_ROOF + 0.9, "#c9c2b0", 0.05);
+  for (let x = railed ? 61 : 52.1; x <= 60; x += 1.3) line(ctx, x, BRIDGE_ROOF + 0.1, x, BRIDGE_ROOF + 0.92, "#a8a294", 0.05);
   rect(ctx, 56.3, BRIDGE_ROOF + 0.1, 56.6, BRIDGE_ROOF + 1.0, DARKWOOD);
   ctx.beginPath();
   ctx.ellipse(56.45, BRIDGE_ROOF + 1.1, 0.22, 0.14, 0, 0, Math.PI);
@@ -1735,7 +1769,7 @@ function drawMask(mask, view, state, conditions, fx) {
       ctx.fill();
     }
   }
-  for (const fxp of [46.6, 49.0, 51.4]) {
+  if (!drawStokeholdMask(ctx, time, state.systems)) for (const fxp of [46.6, 49.0, 51.4]) {
     ctx.fillRect(fxp - 0.27, FLOORS.tank + 0.83, 0.54, 0.11);
     ctx.beginPath();
     ctx.arc(fxp, FLOORS.tank + 1.4, 0.47, Math.PI * 1.1, Math.PI * 1.9);

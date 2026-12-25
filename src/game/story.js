@@ -7,6 +7,7 @@ import { FINALE_SECONDS, finaleTime, spawnBoarders, spawnWet } from "./combat.js
 import { timeScale } from "./sim.js";
 import { loopRecord, stepLoop } from "./loop.js";
 import { bankReading, endingActions, endingAlerts, stepEndings } from "./endings.js";
+import { crewAlerts, crewAlive, stepCrew } from "./crew.js";
 import {
   COMPARTMENTS,
   HATCH_NAME,
@@ -65,7 +66,7 @@ const BEATS = [
   { at: 265, title: "Warm plating", text: "The trimmers say the bunker plating is warm to the touch. Below the waterline. In the North Atlantic, in October." },
   { at: 380, title: "The captain's cabin", text: "Captain Harrow's door stands open and his cabin is empty. There is salt water half an inch deep on the floor, and the porthole is screwed shut from the inside." },
   { at: 425, title: "The log", text: "The ship's log has a new entry in the captain's hand, written after he went missing: 'It is not following us. We are being brought.'" },
-  { at: 470, title: "The rhythm", text: "The knocking has a rhythm now. The wireless operator listens, goes pale, and writes it down: it is the Merrow's own call sign." },
+  { at: 470, title: "The rhythm", text: "The knocking has a rhythm now. Down in the shaft tunnel Tom Ashby counts it off on his fingers, and goes pale: it is the Merrow's own call sign." },
   { at: 560, title: "Soundings", text: "The lead finds bottom at forty fathoms where the chart says two thousand. Then, while they watch the line, the bottom moves." },
   { at: 602, title: "The wet bunk", text: "There is a bunk in the fo'c'sle that has been wet all night. The hands give it a wide berth. Nobody can say whose it is, and the blanket on it is shaped like a man lying very still." },
   { at: 606, title: "The bottom", text: "The second mate swears the echo sounder has found a real bottom ahead, shoaling: a bank that is on no chart. Too shallow, he says, for anything the size of what is following her." },
@@ -174,6 +175,18 @@ function near(player, spot, range = 1) {
 
 function alert(severity, id, title, detail, fix, where) {
   return { severity, id, title, detail, fix, where };
+}
+
+// The message comes through, whoever copies it down
+function takeMessage(state, ev) {
+  ev.done = true;
+  ev.taken = true;
+  const index = (state.story.count.wireless ?? 1) - 1;
+  const message = MESSAGES[Math.min(MESSAGES.length - 1, index)];
+  log(state, `Wireless: “${message}”`, 1);
+  state.events.push({ type: "beat", title: "Message taken", text: `“${message}”` });
+  state.story.forewarned = true;
+  log(state, "Forewarned: the next time it rises beneath her, you will have time to stop the engine.", 0);
 }
 
 function sound(state, name, x = 48, y = 0) {
@@ -490,18 +503,13 @@ const EVENTS = {
         run() {
           strike(state, player, gauge, () => (ev.progress = Math.min(1, Math.round((ev.progress + 0.2) * 5) / 5)));
           if (ev.progress < 0.999) return;
-          ev.done = true;
-          ev.taken = true;
-          const index = (state.story.count.wireless ?? 1) - 1;
-          const message = MESSAGES[Math.min(MESSAGES.length - 1, index)];
-          log(state, `Wireless: “${message}”`, 1);
-          state.events.push({ type: "beat", title: "Message taken", text: `“${message}”` });
-          state.story.forewarned = true;
-          log(state, "Forewarned: the next time it rises beneath her, you will have time to stop the engine.", 0);
+          takeMessage(state, ev);
         },
       }];
     },
-    alerts: (state, ev) => [alert(1, `story-${ev.id}`, `Wireless calling · ${Math.round(ev.progress * 5)}/5 letters · ${Math.ceil(ev.until - state.seconds)} s`, "A warning may come with it", "Take the message (Wireless Room)", STORY_SPOTS.wireless)],
+    alerts: (state, ev) => (crewAlive(state, "sparks")
+      ? [{ ...alert(0, `story-${ev.id}`, "Wireless calling · Lyle is taking it down", "A warning may come with it", "Nothing to do: Lyle has it", STORY_SPOTS.wireless), waiting: true }]
+      : [alert(1, `story-${ev.id}`, `Wireless calling · ${Math.round(ev.progress * 5)}/5 letters · ${Math.ceil(ev.until - state.seconds)} s`, "A warning may come with it", "Take the message (Wireless Room)", STORY_SPOTS.wireless)]),
   },
 
   bell: {
@@ -1147,7 +1155,9 @@ export function stepStory(state, dt, weather) {
   stepLoop(state, dt, weather, { startEvent, toMorse });
   stepNarrative(state);
   stepPeering(state, dt);
+  stepBirds(state);
   stepEndings(state, dt);
+  stepCrew(state, dt, { takeMessage, sound });
 
   const act = actOf(state.clock);
   // In the hour that comes back, nothing new happens: only what happened before
@@ -1171,6 +1181,31 @@ const SET_PIECES = [
   { at: 530, type: "boarding" },
   { at: 610, type: "pass" },
 ];
+
+// 19:30: the birds. They come once, sit for a few minutes, and leave all together.
+const BIRDS_AT = 90;
+const BIRDS_STAY = 180; // real seconds
+
+function stepBirds(state) {
+  const story = state.story;
+  if (!story.birds) {
+    if (state.clock < BIRDS_AT || state.clock > BIRDS_AT + 20) return;
+    const leave = state.seconds + BIRDS_STAY;
+    story.birds = { from: state.seconds, leave, gone: leave + 12 };
+    birdBeat(state, "The birds", "Birds are coming down out of the dusk, thousands of them, four hundred miles from land. They settle on every rail and every roof, wing to wing, and not one of them makes a sound. They are all facing the sea.");
+    sound(state, "wings");
+  } else if (!story.birds.left && state.seconds >= story.birds.leave) {
+    story.birds.left = true;
+    birdBeat(state, "The birds leave", "All at once, as if somebody had given the order, every bird aboard lifts and goes east, back the way you came. Thousands of wings, and no sound at all. Not one of them flies on ahead.");
+    omen(state, 0.04);
+  }
+}
+
+function birdBeat(state, title, text) {
+  state.log.push({ clock: state.clock, text, severity: 1 });
+  state.events.push({ type: "beat", title, text, omen: true });
+  remember(state, title, text);
+}
 
 // Whoever keeps watch at a porthole is shown something. Not always the same thing.
 function stepPeering(state, dt) {
@@ -1272,7 +1307,7 @@ function stepReveal(state, weather) {
 // Replace rather than add, so reloading this module never registers twice
 storyHooks.actions.length = 0;
 storyHooks.endings = [endingActions];
-storyHooks.endingAlerts = [endingAlerts];
+storyHooks.endingAlerts = [endingAlerts, crewAlerts];
 storyHooks.sounder = bankReading;
 storyHooks.alerts.length = 0;
 storyHooks.actions.push((state, player) => {

@@ -701,6 +701,15 @@ const SYNTHS = {
     tone(ctx, out, when + swell, 32, 1.6, 0.9 * volume, "sine", 0.004);
     noiseBurst(ctx, system, out, when + swell, 0.5, "lowpass", 160, 0.8, 0.5 * volume, 0.003);
   },
+  wings(ctx, out, when, volume, system) {
+    // Thousands of birds settling: soft flutters that thicken, thin out, and stop
+    for (let i = 0; i < 90; i += 1) {
+      const t = 1 + (Math.random() + Math.random()) * 6;
+      const beats = 3 + Math.floor(Math.random() * 4);
+      const pitch = 500 + Math.random() * 900;
+      for (let b = 0; b < beats; b += 1) noiseBurst(ctx, system, out, when + t + b * 0.07, 0.05, "bandpass", pitch, 0.9, 0.07 * volume, 0.012);
+    }
+  },
   scare(ctx, out, when, volume, system) {
     // A sting: a sudden shriek of bowed metal and a thud
     const osc = ctx.createOscillator();

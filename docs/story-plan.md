@@ -131,6 +131,27 @@ ship goes out, the camera shows her whole length, the bell strikes eight in the 
 and the lamps come back on one by one from the stern to the bow while the colour seeps
 back into the picture.
 
+## The crew (built)
+
+Five of the Merrow's own crew each keep one post and do one job, in `src/game/crew.js`.
+They speak when passed, and die one by one. Each death hands that job to the players.
+
+| Who | Job | Lost |
+|---|---|---|
+| Lyle, wireless operator | takes down wireless messages | 23:50 |
+| Tom Ashby, deck boy | oils the shaft bearing | 01:55 |
+| McAvoy, trimmer | keeps coal on the stokehold plates | 02:20 |
+| Mr Pryce, mate | holds her bow to the sea | 02:50 |
+| Dunne, stoker | feeds the furnaces | 03:30 |
+
+When the hour comes back, Dunne is at his post again, and lives if someone is in the
+stokehold with him at 03:30 the second time.
+
+## The birds (built)
+
+At 19:30 they land on every rail and roof, silent, all facing the sea. After three real
+minutes they all lift at once and go east, without a sound.
+
 ## Next set pieces to build (in rough order)
 
 1. **The Calder Bay.** A derelict ship from 1871 drifts alongside in the fog. The crew

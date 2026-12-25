@@ -1,6 +1,10 @@
 {
   "_readme": "Map asset keys to files in this folder (public/assets). Anything left out is drawn or synthesised by the game. See README.md in this folder for every key.",
   "images": {
+    "texture:wall": "images/textures/green_metal_rust.jpg",
+    "texture:rust": "images/textures/rusty_metal_02.jpg",
+    "texture:worn": "images/textures/rusty_metal_04.jpg",
+    "texture:tread": "images/textures/metal_plate.jpg"
   },
   "music": {
   },

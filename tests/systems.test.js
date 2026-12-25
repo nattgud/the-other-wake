@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { addWatchkeeper, createVoyage, stepVoyage } from "../src/game/sim.js";
 import { FLOORS, LAMPS, ROOMS } from "../src/game/ship.js";
+import { createCrew } from "../src/game/crew.js";
 import { STATIONS, addBreach, actionsFor, capacityOf, getCompartment, inZone, shipReport, startFire, waterLevel } from "../src/game/systems.js";
 
 function voyage(seed = 5) {
@@ -33,6 +34,9 @@ test("stoking fills a furnace from the coal on the plates", () => {
 test("steam falls without stoking and the engine slows with it", () => {
   const { state, s } = voyage();
   s.furnaces = [0, 0, 0];
+  // Nobody below: Dunne the stoker is gone (crew.js)
+  state.crew = createCrew();
+  for (const c of Object.values(state.crew)) Object.assign(c, { alive: false, quiet: true });
   hold(state, 120, {});
   assert.ok(s.pressure < 60, `pressure ${s.pressure}`);
   assert.ok(s.speed < 3, `speed ${s.speed}`);

@@ -1,5 +1,7 @@
 // What comes aboard, what reaches over her side at dawn, and the crew's guns.
 // Ship-local coordinates (metres, y up) unless noted.
+import { soaked } from "./figure.js";
+import { lookOf } from "./people.js";
 import { FLOORS, roomAt } from "../game/ship.js";
 import { hash } from "../game/world.js";
 
@@ -216,13 +218,9 @@ export function drawMan(ctx, state, time, drawWatchkeeper) {
   const moving = man.state === "follow" && time - manSeen.at < 0.25;
   ctx.save();
   ctx.globalAlpha = 0.92;
-  drawWatchkeeper(ctx, { x: man.x, y: man.y, facing: man.facing, mode: "walk", stride: man.stride, moving, running: false, colour: man.colour, carrying: false }, time);
+  drawWatchkeeper(ctx, { x: man.x, y: man.y, facing: man.facing, mode: "walk", stride: man.stride, moving, running: false, look: soaked(lookOf(man)), carrying: false }, time);
   ctx.restore();
-  // Darkened with sea water, and it runs off him
-  ctx.save();
-  ctx.fillStyle = "rgba(10, 30, 40, 0.35)";
-  ctx.fillRect(man.x - 0.22, man.y + 0.05, 0.44, 1.7);
-  ctx.restore();
+  // Sea water still runs off him
   drawDrips(ctx, man.x, man.y + 1.2, 23, time, 0.55, 3);
 }
 
@@ -469,6 +467,12 @@ export function drawCarried(ctx, player) {
     ctx.moveTo(-0.05, 1.4);
     ctx.lineTo(0.1, 1.95);
     ctx.stroke();
+  }
+  if (player.item === "timber") {
+    ctx.fillStyle = "#6b4d2c";
+    ctx.fillRect(0.15, 0.45, 0.11, 1.35);
+    ctx.fillStyle = "rgba(255,235,200,0.2)";
+    ctx.fillRect(0.23, 0.45, 0.02, 1.35);
   }
   if (player.item === "shell") {
     ctx.fillStyle = "#8a7a3a";

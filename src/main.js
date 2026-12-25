@@ -3,6 +3,7 @@ import { loadAssets } from "./assets/assets.js";
 import { SoundSystem } from "./audio/audio.js";
 import { REWIND_CUT, Renderer } from "./render/renderer.js";
 import { ENDINGS } from "./game/endings.js";
+import { CREW } from "./game/crew.js";
 import { MAX_CREW, addWatchkeeper, createVoyage, drainEvents, getConditions, isValidVoyage, nearbyLantern, poseOf, removeWatchkeeper, setAway, stepVoyage } from "./game/sim.js";
 import { getRoom } from "./game/ship.js";
 import { actionsFor, needleAt, pickAction, shipReport, telegraphSetting } from "./game/systems.js";
@@ -462,6 +463,32 @@ function updateNameTags() {
   }
 }
 
+// The ship's own crew are named when you are near them, alone or in company
+const crewTags = new Map();
+function updateCrewTags() {
+  const me = voyage.players[myId];
+  for (const m of CREW) {
+    const c = voyage.crew?.[m.id];
+    const close = me && c?.alive && Math.abs(me.y - c.y) < 1 && Math.abs(me.x - c.x) < 6;
+    const point = close && renderer.screenOf(c.x, c.y + 2.2);
+    let tag = crewTags.get(m.id);
+    if (!point) {
+      if (tag) tag.hidden = true;
+      continue;
+    }
+    if (!tag) {
+      tag = document.createElement("span");
+      tag.className = "crew";
+      tag.textContent = `${m.name} · ${m.title.replace(/^the /, "")}`;
+      $("name-tags").append(tag);
+      crewTags.set(m.id, tag);
+    }
+    tag.hidden = false;
+    tag.style.left = `${point.x}px`;
+    tag.style.top = `${point.y}px`;
+  }
+}
+
 $("name-input").value = settings.name;
 $("name-input").addEventListener("change", () => {
   settings.name = $("name-input").value.trim().slice(0, 18);
@@ -889,6 +916,7 @@ function frame(now) {
     else stepHost(dt);
     updateHud(dt);
     updateNameTags();
+    updateCrewTags();
     updatePointer();
     if (voyage.outcome) {
       mode = "ended";
@@ -965,6 +993,7 @@ function stepGuest(dt) {
 
 function playEvent(event) {
   if (event.type === "look" && event.player === myId) showSubtitle(event.text);
+  if (event.type === "say" && event.player === myId) showSubtitle(`${event.who}: “${event.text}”`, 6);
   if (event.type === "chapter") showChapter(event.act);
   if (event.type === "beat") showBeat(event);
   if (event.type === "timing" && event.player === myId) {

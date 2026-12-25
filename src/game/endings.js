@@ -72,7 +72,7 @@ export function stepEndings(state, dt) {
     if (run.t >= BANK_RUN) {
       run.done = true;
       state.events.push({ type: "sea", severity: 9, beam: 0.2 });
-      end(state, "ashore", `She drove up onto the bank at full speed and broke her back on it, and the sea it lives in was suddenly too shallow for it. You watched from the boats as it circled, out where the water turns black, until the sun came up. The Merrow is lost. In Halifax the mate counts the hands up out of the boats: ${headcount(state)}.`);
+      end(state, "ashore", `She drove up onto the bank at full speed and broke her back on it, and the sea it lives in was suddenly too shallow for it. You watched from the boats as it circled, out where the water turns black, until the sun came up. The Merrow is lost. In Halifax the harbour master counts the hands up out of the boats, the ones you lost in the night among them: ${headcount(state)}.`);
     }
   }
 }
@@ -155,7 +155,7 @@ export function endingActions(state, player) {
         run(dt) {
           man.go = (man.go ?? 0) + dt;
           if (man.go < 2.5) return;
-          end(state, "given", `You stepped off the bow. The water was warm. The Merrow made Halifax without another knock on her hull, and the mate counted twenty-two down the gangway, and one standing at the rail who would not come ashore yet. A week later a letter reached your mother, in your hand, posted in Halifax. It says you are well, and that you will be home soon.`);
+          end(state, "given", `You stepped off the bow. The water was warm. The Merrow made Halifax without another knock on her hull, and the harbour master counted twenty-two down the gangway, the ones you lost in the night among them, and one standing at the rail who would not come ashore yet. A week later a letter reached your mother, in your hand, posted in Halifax. It says you are well, and that you will be home soon.`);
         },
       });
     }

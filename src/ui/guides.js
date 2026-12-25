@@ -27,6 +27,14 @@ export const GUIDES = {
       "Or hold a lantern to his face until he steams away, and then hold on until dawn.",
     ],
   },
+  crew: {
+    title: "The crew",
+    steps: [
+      "Five of the Merrow's own crew keep a post each: Lyle at the wireless, Tom in the shaft tunnel, McAvoy in the bunker, Mr Pryce at the wheel, Dunne at the furnaces.",
+      "While they live they do that job for you. Walk past them and they will tell you what they have seen.",
+      "When one of them is lost, the job is yours. The alert says what it is and where.",
+    ],
+  },
   bank: {
     title: "The bank",
     steps: [

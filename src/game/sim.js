@@ -160,8 +160,8 @@ export function stepVoyage(state, dt, inputs = {}, { timeWarp = 1, predict = fal
     // Burn the twenty-third man away and the count comes out right, for once
     const burnt = state.story?.man?.state === "burnt";
     state.outcome = burnt
-      ? { type: "twentytwo", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat. In Halifax the mate counts the hands down the gangway: twenty-two. He counts again, and it is still twenty-two, and he laughs out loud on the quay." }
-      : { type: "survived", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat. In Halifax the mate counts the hands down the gangway: twenty-three. Nobody can say who the last one was, and by noon he is gone." };
+      ? { type: "twentytwo", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat. In Halifax the harbour master counts the hands down the gangway: twenty-two. Everyone you lost in the night is among them, dry and tired and remembering nothing. He counts again, and it is still twenty-two." }
+      : { type: "survived", clock: state.clock, reason: "The sun came up and it sank back into the deep, and the Merrow is still afloat. In Halifax the harbour master counts the hands down the gangway: twenty-three. Everyone you lost in the night is among them, soaked through, and none of them will look at you. Nobody can say who the last one was, and by noon he is gone." };
     state.log.push({ clock: state.clock, text: "Full daylight. An empty sea, and she is still afloat.", severity: 0 });
   }
   stepShipMotion(state, dt, weather);

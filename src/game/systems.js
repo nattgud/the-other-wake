@@ -1150,7 +1150,11 @@ export function shipReport(state) {
     const room = lamp && getRoom(lamp.room);
     if (room) add(1, `bulb-${id}`, `Bulb burnt out · ${room.name}`, progress > 0 ? "Half screwed in" : "The room is dark", "Change it (hold E under the lamp)", { x: lamp.x, y: room.y });
   }
-  if (s.bearing.state === "hot") add(2, "bearing", `Propeller shaft overheating · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold E)", STATIONS.bearing);
+  if (s.bearing.state === "hot") {
+    // Tom minds the bearing while he lives (crew.js)
+    if (state.crew?.boy?.alive) add(1, "bearing", `Propeller shaft overheating · ${Math.ceil(s.bearing.timer)} s`, "Tom is oiling it", "Nothing to do: Tom has it", STATIONS.bearing, true);
+    else add(2, "bearing", `Propeller shaft overheating · ${Math.ceil(s.bearing.timer)} s`, "It will seize and cripple the engine", "Oil it in the Shaft Tunnel (hold E)", STATIONS.bearing);
+  }
   if (s.bearing.state === "seized") add(3, "bearing", "Propeller shaft seized · engine limited to SLOW", "", "Free it in the Shaft Tunnel (hold E)", STATIONS.bearing);
   if (waterLevel(s, getCompartment("machinery")) > FLOORS.tank + 1.8) add(3, "engine-drowned", "Engine room flooded", "Engine and pumps have stopped", "Use the hand pump on the front deck and plug the leaks", null);
   for (const lantern of state.lanterns) {

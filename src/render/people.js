@@ -1,5 +1,6 @@
 // The watchkeeper and the hurricane lantern, drawn in ship-local metres (y up).
 import { customImage } from "../assets/assets.js";
+import { drawClimbing, drawFigure, oilskins } from "./figure.js";
 
 const TAU = Math.PI * 2;
 
@@ -15,7 +16,7 @@ export const CREW_COLOURS = [
   { name: "Black", coat: "#2c2c30", dark: "#1c1c20", arm: "#26262a", hat: "#222226", tag: "#b8b8c4" },
   { name: "Purple", coat: "#5e3a6e", dark: "#462a54", arm: "#523262", hat: "#4c2e5a", tag: "#c89ae0" },
 ];
-const coatOf = (player) => CREW_COLOURS[player.colour ?? 0] ?? CREW_COLOURS[0];
+export const lookOf = (player) => player.look ?? oilskins(CREW_COLOURS[player.colour ?? 0] ?? CREW_COLOURS[0]);
 
 export function drawLantern(ctx, x, y, time, lit, swing = 0) {
   ctx.save();
@@ -72,167 +73,33 @@ export function drawLantern(ctx, x, y, time, lit, swing = 0) {
   ctx.restore();
 }
 
-// player: { x, y, facing, mode, stride, carrying, climbKind, moving, running, id }
+// player: { x, y, facing, mode, stride, carrying, item, climbKind, moving, running, colour }
+// The crew also bring their own look, task and work (see render/crew.js).
 export function drawWatchkeeper(ctx, player, time) {
-  const c = coatOf(player);
   const custom = customImage("player");
   if (custom) return drawSprite(ctx, player, custom, time);
-
+  const look = lookOf(player);
   const { x, y } = player;
   const f = player.facing || 1;
-  const climbing = player.mode === "climb" && player.climbKind === "ladder";
-  const phase = (player.stride / 0.72) * Math.PI;
-  const moving = player.moving;
-
+  player.lanternWorld = undefined;
   ctx.save();
   ctx.translate(x, y);
-  if (climbing) {
-    drawClimber(ctx, phase, player, time);
-    ctx.restore();
-    return;
-  }
-  ctx.scale(f, 1);
-  const bob = moving ? Math.abs(Math.sin(phase)) * 0.035 : Math.sin(time * 1.6) * 0.006;
-  const legSwing = moving ? Math.sin(phase) * (player.running ? 0.6 : 0.42) : 0;
-  const hipY = 0.9 + bob;
-  const shoulderY = 1.46 + bob;
-  const lean = player.running ? 0.08 : moving ? 0.03 : 0;
-
-  // Back arm (no lantern)
-  drawLimb(ctx, -0.02 + lean, shoulderY - 0.04, -legSwing * 0.8, 0.58, 0.075, c.dark, "#c9a888");
-  // Back leg
-  drawLeg(ctx, 0, hipY, -legSwing, moving ? Math.max(0, -Math.cos(phase)) * 0.25 : 0, "#1e2430");
-  // Coat body
-  ctx.beginPath();
-  ctx.moveTo(-0.16 + lean, shoulderY);
-  ctx.lineTo(0.15 + lean, shoulderY);
-  ctx.lineTo(0.2, hipY - 0.32);
-  ctx.lineTo(-0.2, hipY - 0.3);
-  ctx.closePath();
-  ctx.fillStyle = c.coat;
-  ctx.fill();
-  ctx.fillStyle = "rgba(0,0,0,0.18)";
-  ctx.fillRect(-0.2, hipY - 0.3, 0.4, 0.05);
-  ctx.fillRect(-0.02 + lean * 0.5, hipY - 0.3, 0.025, shoulderY - hipY + 0.28);
-  // Front leg
-  drawLeg(ctx, 0.02, hipY, legSwing, moving ? Math.max(0, Math.cos(phase)) * 0.25 : 0, "#262d3a");
-  // Head, sou'wester
-  const headX = 0.03 + lean * 1.3;
-  const headY = shoulderY + 0.2;
-  ctx.fillStyle = "#c9a888";
-  ctx.beginPath();
-  ctx.ellipse(headX, headY, 0.1, 0.12, 0, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = "#6e5a48";
-  ctx.fillRect(headX - 0.1, headY - 0.03, 0.06, 0.08); // ear/hair shadow
-  ctx.fillStyle = "#3a2a22";
-  ctx.fillRect(headX + 0.05, headY + 0.02, 0.02, 0.02); // eye
-  ctx.fillStyle = c.hat;
-  ctx.beginPath();
-  ctx.moveTo(headX - 0.26, headY + 0.02);
-  ctx.quadraticCurveTo(headX - 0.1, headY + 0.1, headX + 0.16, headY + 0.08);
-  ctx.lineTo(headX + 0.12, headY + 0.13);
-  ctx.quadraticCurveTo(headX, headY + 0.24, headX - 0.12, headY + 0.13);
-  ctx.closePath();
-  ctx.fill();
-  // Collar
-  ctx.fillStyle = c.dark;
-  ctx.fillRect(-0.1 + lean, shoulderY - 0.03, 0.2, 0.07);
-
-  // Front arm, carrying the lantern forward and low
-  const armAngle = player.carrying ? 0.35 + (moving ? Math.sin(phase) * 0.08 : 0) : legSwing * 0.8;
-  const hand = drawLimb(ctx, 0.03 + lean, shoulderY - 0.05, armAngle, 0.58, 0.08, c.arm, "#c9a888");
-  if (player.carrying) {
-    const swing = -armAngle * 0.4 + Math.sin(time * 2.3) * 0.05 + (moving ? Math.sin(phase * 2) * 0.12 : 0);
-    drawLantern(ctx, hand.x, hand.y, time, true, swing);
-    player.lanternWorld = { x: x + hand.x * f, y: y + hand.y - 0.19 };
+  if (player.mode === "climb" && player.climbKind === "ladder") {
+    drawClimbing(ctx, look, player.stride, time);
+    if (player.carrying) {
+      // Lantern hooked to the belt
+      drawLantern(ctx, 0.24, 1.02, time, true, Math.sin(time * 2) * 0.1);
+      player.lanternWorld = { x: x + 0.24, y: y + 0.83 };
+    }
   } else {
-    player.lanternWorld = undefined;
+    ctx.scale(f, 1);
+    drawFigure(ctx, look, player, time, player.carrying && ((held, hand) => {
+      const swing = Math.sin(time * 2.3) * 0.05 + (player.moving ? Math.sin((player.stride / 0.72) * TAU) * 0.12 : 0);
+      drawLantern(held, hand[0] + 0.03, hand[1] - 0.035, time, true, swing);
+      player.lanternWorld = { x: x + (hand[0] + 0.03) * f, y: y + hand[1] - 0.225 };
+    }));
   }
   ctx.restore();
-}
-
-function drawLimb(ctx, x, y, angle, length, width, colour, handColour) {
-  const ex = x + Math.sin(angle) * length;
-  const ey = y - Math.cos(angle) * length;
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = width;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(ex, ey);
-  ctx.stroke();
-  ctx.fillStyle = handColour;
-  ctx.beginPath();
-  ctx.arc(ex, ey, width * 0.6, 0, TAU);
-  ctx.fill();
-  return { x: ex, y: ey - width * 0.4 };
-}
-
-function drawLeg(ctx, x, hipY, angle, lift, colour) {
-  const kneeX = x + Math.sin(angle) * 0.46;
-  const kneeY = hipY - Math.cos(angle) * 0.46 + lift * 0.4;
-  const footX = kneeX + Math.sin(angle - lift * 1.4) * 0.44;
-  const footY = Math.max(0.04, kneeY - Math.cos(angle - lift * 1.4) * 0.44);
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = 0.12;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x, hipY);
-  ctx.lineTo(kneeX, kneeY);
-  ctx.lineTo(footX, footY);
-  ctx.stroke();
-  // Sea boot
-  ctx.fillStyle = "#121314";
-  ctx.beginPath();
-  ctx.roundRect(footX - 0.08, footY - 0.05, 0.24, 0.1, 0.03);
-  ctx.fill();
-  ctx.fillRect(footX - 0.07, footY, 0.13, 0.2);
-}
-
-function drawClimber(ctx, phase, player, time) {
-  // Seen from behind, on the rungs
-  const c = coatOf(player);
-  const a = Math.sin(phase * 1.4);
-  const hipY = 0.92;
-  ctx.strokeStyle = "#262d3a";
-  ctx.lineWidth = 0.12;
-  ctx.lineCap = "round";
-  for (const [side, offset] of [[-1, a], [1, -a]]) {
-    ctx.beginPath();
-    ctx.moveTo(side * 0.08, hipY);
-    ctx.lineTo(side * 0.13, hipY - 0.42 + offset * 0.12);
-    ctx.lineTo(side * 0.1, 0.06 + Math.max(0, offset) * 0.25);
-    ctx.stroke();
-  }
-  ctx.fillStyle = c.coat;
-  ctx.beginPath();
-  ctx.moveTo(-0.18, 1.48);
-  ctx.lineTo(0.18, 1.48);
-  ctx.lineTo(0.2, 0.62);
-  ctx.lineTo(-0.2, 0.62);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = c.arm;
-  ctx.lineWidth = 0.08;
-  for (const [side, offset] of [[-1, -a], [1, a]]) {
-    ctx.beginPath();
-    ctx.moveTo(side * 0.15, 1.42);
-    ctx.lineTo(side * 0.22, 1.75 + offset * 0.15);
-    ctx.stroke();
-  }
-  // Back of the sou'wester
-  ctx.fillStyle = c.hat;
-  ctx.beginPath();
-  ctx.ellipse(0, 1.68, 0.17, 0.13, 0, 0, TAU);
-  ctx.fill();
-  // Lantern hooked to the coat
-  if (player.carrying) {
-    drawLantern(ctx, 0.2, 1.05, time, true, Math.sin(time * 2) * 0.1);
-    player.lanternWorld = { x: player.x + 0.2, y: player.y + 0.86 };
-  } else {
-    player.lanternWorld = undefined;
-  }
 }
 
 function drawSprite(ctx, player, custom, time) {

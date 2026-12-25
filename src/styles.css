@@ -453,6 +453,8 @@ h2 { margin: 0 0 18px; font-weight: normal; letter-spacing: 0.1em; }
   font: 11px Georgia, serif; letter-spacing: 0.04em; padding: 1px 6px;
   background: rgba(5, 9, 13, 0.55); border-radius: 2px; text-shadow: 0 1px 2px #000;
 }
+#name-tags span.crew { color: #cfc6ae; }
+#name-tags span[hidden] { display: none; }
 #name-tags span.away { opacity: 0.45; font-style: italic; }
 #net-banner {
   position: absolute; top: 64px; left: 50%; transform: translateX(-50%);

@@ -5,6 +5,7 @@
 import { roomAt } from "./ship.js";
 import { log, random } from "./systems.js";
 import { formatClock } from "./world.js";
+import { reviveCrew } from "./crew.js";
 // story.js hands in startEvent and toMorse: importing it here would close an import cycle
 
 export const LOOP_FROM = 540; // 03:00
@@ -92,6 +93,9 @@ function rewind(state, loop) {
   state.events.push({ type: "rewind" });
   state.events.push({ type: "beat", title: "The hour comes back", text, omen: true });
   state.story.journal?.push({ clock: state.clock, title: "The hour comes back", text });
+
+  // Whoever was lost in that hour stands at their post again, as if nothing had happened
+  reviveCrew(state, LOOP_FROM);
 
   // One for each of them: it walks where they walked
   const list = (state.boarders ??= []);

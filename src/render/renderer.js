@@ -444,7 +444,11 @@ export class Renderer {
     }
     const fuel = state.systems.furnaces.reduce((sum, f) => sum + Math.min(1, f * 1.6), 0) / 3;
     const furnace = (0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 15.3) * 0.06) * fuel;
-    if (fuel > 0.02) push(49, -3.9, 5.5, 0.85 * furnace, [1.0, 0.5, 0.2], [44, -5.4, 54, 2.6], 0.3);
+    // Each furnace throws its own pool of light, as strong as its own fire
+    state.systems.furnaces.forEach((f, i) => {
+      const burn = Math.min(1, f * 1.6) * (0.85 + Math.sin(t * 9 + i * 2) * 0.08 + Math.sin(t * 15.3 + i) * 0.06);
+      if (burn > 0.02) push(46.6 + i * 2.4, -4.2, 4, 0.5 * burn, [1.0, 0.5, 0.2], [44, -5.45, 54, 2.6], 0.5);
+    });
     for (const [roomId, intensity] of Object.entries(state.systems.fires)) {
       const room = getRoom(roomId);
       if (!room) continue;
