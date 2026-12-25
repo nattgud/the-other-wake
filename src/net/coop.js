@@ -6,7 +6,8 @@ const RETRY_LIMIT_MS = 8000;
 
 export function relayUrl() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${location.host}/coop`;
+  const folder = location.pathname.replace(/[^/]*$/, "");
+  return `${scheme}://${location.host}${folder}coop`;
 }
 
 export class CoopSession {

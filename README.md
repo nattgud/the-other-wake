@@ -36,6 +36,10 @@ Each watchkeeper has their own oilskin colour and name above their head; all are
 
 `npm run server` serves the built game and the relay on one port (8787, or `PORT`). To play with people outside your network, put it behind an HTTPS reverse proxy (or a tunnel) and share that address; the relay uses the same address over `wss://`. Anyone with the code can join a ship that is under way, so share it only with your crew.
 
+### Publishing
+
+`deploy/deploy.ps1` tests, builds and publishes the game and the relay to a VPS with Docker and nginx. Copy `deploy/deploy.example.json` to `deploy/deploy.json` and fill in your own server.
+
 ## Controls
 
 | | Keyboard | Touch |

@@ -16,6 +16,7 @@ function coopRelay() {
 }
 
 export default defineConfig({
+  base: "./", // the built game runs from any folder, such as example.com/the-other-wake/
   plugins: [coopRelay()],
   server: {
     host: "0.0.0.0",

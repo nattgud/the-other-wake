@@ -174,7 +174,7 @@ const coop = new CoopSession({
     const port = location.port ? `:${location.port}` : "";
     const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
     const hosts = local && message.addresses?.length ? message.addresses.map((address) => `${address}${port}`) : [location.host];
-    invite = { code: message.code, links: hosts.map((host) => `${location.protocol}//${host}/?join=${message.code}`) };
+    invite = { code: message.code, links: hosts.map((host) => `${location.protocol}//${host}${location.pathname}?join=${message.code}`) };
     for (const { playerId, name } of message.crew ?? []) welcomeAboard(playerId, name, true);
     snapshotTimer = 0;
     setCoopStatus("");
@@ -1133,5 +1133,5 @@ if (import.meta.env.DEV) {
 loadAssets().finally(() => requestAnimationFrame(frame));
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.register("sw.js").catch(() => {});
 }

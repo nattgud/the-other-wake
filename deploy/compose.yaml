@@ -1,0 +1,13 @@
+services:
+  the-other-wake:
+    image: node:22-alpine
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8796:8796
+    working_dir: /app
+    environment:
+      PORT: "8796"
+      NODE_ENV: production
+    volumes:
+      - ./app:/app
+    command: sh -c "npm install --omit=dev --no-audit --no-fund && exec node server/index.js"

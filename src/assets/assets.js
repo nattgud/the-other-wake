@@ -2,7 +2,7 @@
 // but any image, music track or sound listed in /assets/manifest.json replaces the
 // built-in version. Missing or broken files fall back silently (with a console warning).
 
-const BASE = "/assets/";
+const BASE = "assets/"; // relative to the page, so the game can live in a subfolder
 
 const state = {
   manifest: { images: {}, music: {}, ambience: {}, sounds: {} },

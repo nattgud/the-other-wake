@@ -27,7 +27,13 @@ const TYPES = {
 const relay = createRelay({ log: (line) => console.log(line) });
 
 const server = createServer(async (request, response) => {
-  const path = decodeURIComponent((request.url ?? "/").split("?")[0]);
+  let path;
+  try {
+    path = decodeURIComponent((request.url ?? "/").split("?")[0]);
+  } catch {
+    response.writeHead(400);
+    return response.end();
+  }
   if (path === "/health") {
     response.writeHead(200, { "content-type": "application/json" });
     return response.end(JSON.stringify({ ok: true, voyages: relay.rooms.size }));
@@ -44,7 +50,12 @@ const server = createServer(async (request, response) => {
   }
   try {
     const body = await readFile(file);
-    response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+    // Vite puts a hash in the names of built scripts and styles; everything else may change under the same name
+    const hashed = /-[\w-]{8}\.(js|css)$/.test(file);
+    response.writeHead(200, {
+      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+      "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+    });
     response.end(body);
   } catch {
     response.writeHead(404);
