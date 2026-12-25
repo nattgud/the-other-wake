@@ -11,13 +11,14 @@ import { STORY_SPOTS } from "../game/story.js";
 import { drawBoarders, drawCarried, drawLimbs, drawMan, drawShots, drawWetTrails } from "./creatures.js";
 import { drawCrew } from "./crew.js";
 import { drawBirds } from "./birds.js";
+import { drawJet, drawTarpaulin, paintedBatten, paintedDrum, paintedHole, paintedMastLamp, paintedShade, paintedShoring, paintedTimber, paintedTornHatch, paintedVentStump } from "./trouble.js";
 import { drawBridgeRoom } from "./bridge.js";
 import { drawDeckGun, drawMast, drawScrew, drawShipsBell, paintedAnchor, paintedBollards, paintedBridgeTop, paintedForecastle, paintedFunnel, paintedHandPump, paintedHatch, paintedLifeboat, paintedLights, paintedRudder, paintedVentilator, paintedWinch } from "./deckgear.js";
 import { drawPaintedShaft } from "./lowerdecks.js";
 import { drawQuarters } from "./quarters.js";
 import { drawBulkheadPainted, drawBulwark, drawCabinDoor, drawDeck, drawRailing, drawRoof, drawStairs } from "./fittings.js";
 import { drawEngineRoom, drawEngineRoomFloor, drawEngineRoomWall, steamLine } from "./engineroom.js";
-import { drawBoilerFront, drawCoalPile, drawSparks, drawStokeholdFloor, drawStokeholdMask, drawStokeholdWall } from "./stokehold.js";
+import { drawBoilerFittings, drawBoilerFront, drawCoalPile, drawSparks, drawStokeholdFloor, drawStokeholdMask, drawStokeholdWall } from "./stokehold.js";
 import { ARMS } from "../game/combat.js";
 import { drawHorizonGlimpse, drawLeakPassers, drawLeviathan, drawLightsBelow, drawPasserBelow, drawPasserRidge, drawPlankton, drawRogueCrest, drawShadowBelow, rogueHump, rogueWave } from "./leviathan.js";
 
@@ -164,6 +165,27 @@ export function drawWorld(layers, view, state, conditions, fx) {
   drawFires(ctx, state, time, visible, false);
   drawWetTrails(ctx, state, time);
   drawDeckGun(ctx, ARMS.gun.x + 0.6, ARMS.gun.y, Math.max(0, 1 - (time - (fx.gunAt ?? -9)) * 3));
+  drawWaterline(ctx, view, state, conditions);
+  drawPeople(ctx, state, time, fx);
+  drawBoarders(ctx, state, time, false, boarderFx(state, conditions, fx));
+  drawShots(ctx, fx.shots ?? [], time);
+  drawWater(ctx, state, time, visible);
+  drawLimbs(ctx, state, time);
+
+  drawSea(ctx, view, state, conditions, fx);
+  drawRain(ctx, view, conditions, time);
+
+  drawMask(mask, view, state, conditions, fx);
+  if (fx.face) {
+    drawFace(ctx, fg.canvas.width, fg.canvas.height, fx.face, false);
+    mask.ctx.globalCompositeOperation = "lighter";
+    drawFace(mask.ctx, mask.canvas.width, mask.canvas.height, fx.face, true);
+    mask.ctx.globalCompositeOperation = "source-over";
+  }
+}
+
+// Everyone aboard: the crew at their posts, the watchkeepers, the man from the sea
+function drawPeople(ctx, state, time, fx) {
   drawCrew(ctx, state, time);
   for (const player of fx.players) {
     if (player.down) {
@@ -180,21 +202,29 @@ export function drawWorld(layers, view, state, conditions, fx) {
     drawCarried(ctx, player);
   }
   drawMan(ctx, state, time, drawWatchkeeper);
-  drawBoarders(ctx, state, time, false, boarderFx(state, conditions, fx));
-  drawShots(ctx, fx.shots ?? [], time);
-  drawWater(ctx, state, time, visible);
-  drawLimbs(ctx, state, time);
+}
 
-  drawSea(ctx, view, state, conditions, fx);
-  drawRain(ctx, view, conditions, time);
-
-  drawMask(mask, view, state, conditions, fx);
-  if (fx.face) {
-    drawFace(ctx, fg.canvas.width, fg.canvas.height, fx.face, false);
-    mask.ctx.globalCompositeOperation = "lighter";
-    drawFace(mask.ctx, mask.canvas.width, mask.canvas.height, fx.face, true);
-    mask.ctx.globalCompositeOperation = "source-over";
-  }
+// People standing in front of a fire, a lamp or a window hide its light. Without this the
+// glow shines straight through their coats. Only the emissive channel is blotted out.
+let shade = null;
+function shadePeople(mask, state, time, fx) {
+  const { width, height } = mask.canvas;
+  shade ??= document.createElement("canvas").getContext("2d");
+  if (shade.canvas.width !== width || shade.canvas.height !== height) Object.assign(shade.canvas, { width, height });
+  shade.setTransform(1, 0, 0, 1, 0, 0);
+  shade.globalCompositeOperation = "source-over";
+  shade.clearRect(0, 0, width, height);
+  shade.setTransform(mask.ctx.getTransform());
+  drawPeople(shade, state, time, fx);
+  shade.setTransform(1, 0, 0, 1, 0, 0);
+  shade.globalCompositeOperation = "source-in";
+  shade.fillStyle = "rgb(255,0,255)";
+  shade.fillRect(0, 0, width, height);
+  mask.ctx.save();
+  mask.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  mask.ctx.globalCompositeOperation = "multiply";
+  mask.ctx.drawImage(shade.canvas, 0, 0);
+  mask.ctx.restore();
 }
 
 // Something presses its face to the porthole glass from outside, for a second.
@@ -1315,7 +1345,7 @@ function drawBoiler(ctx, time, systems) {
   const painted = drawBoilerFront(ctx, time, systems);
   if (!painted) drawPlainBoilerFront(ctx, time, systems);
   // Gauge glass and pressure gauge
-  rect(ctx, 52.3, FLOORS.tween - 1.0, 52.42, FLOORS.tween + 0.2, "#9ab0b8");
+  if (!painted) rect(ctx, 52.3, FLOORS.tween - 1.0, 52.42, FLOORS.tween + 0.2, "#9ab0b8");
   circle(ctx, 45.8, FLOORS.tween + 0.4, 0.2, "#e6e0cc", BRASS, 0.04);
   const needle = Math.PI * 1.25 - (systems.pressure / 220) * Math.PI * 1.5;
   line(ctx, 45.8, FLOORS.tween + 0.4, 45.8 + Math.cos(needle) * 0.15, FLOORS.tween + 0.4 + Math.sin(needle) * 0.15, "#7a1c18", 0.025);
@@ -1326,10 +1356,13 @@ function drawBoiler(ctx, time, systems) {
     line(ctx, 44.6, FLOORS.tween + 2.45, 46.0, FLOORS.tween + 2.45, "#8a8070", 0.16);
   }
   // Safety valve: a pipe down from the steam dome to a lever a man can reach
-  line(ctx, 53.25, FLOORS.tween + 1.1, 53.25, floor + 1.5, "#6a6258", 0.1);
   const shake = systems.valveStuck ? Math.sin(time * 40) * 0.04 : 0;
-  line(ctx, 53.25, floor + 1.5, 53.75 + shake, floor + 1.15, systems.valveStuck ? "#c8502a" : BRASS, 0.07);
-  circle(ctx, 53.25, floor + 1.5, 0.09, "#3a3632");
+  if (painted) drawBoilerFittings(ctx, time, systems, shake);
+  else {
+    line(ctx, 53.25, FLOORS.tween + 1.1, 53.25, floor + 1.5, "#6a6258", 0.1);
+    line(ctx, 53.25, floor + 1.5, 53.75 + shake, floor + 1.15, systems.valveStuck ? "#c8502a" : BRASS, 0.07);
+    circle(ctx, 53.25, floor + 1.5, 0.09, "#3a3632");
+  }
   // Uptake rising through the boiler tops to the casing
   if (!painted) rect(ctx, 45.6, FLOORS.tween + 1.3, 48.2, FLOORS.main, "#2e3230");
   else drawSparks(ctx, time, systems);
@@ -1595,6 +1628,7 @@ function drawLamps(ctx, state, conditions, time, visible) {
   for (const lamp of LAMPS) {
     if (lamp.x < visible.x0 - 2 || lamp.x > visible.x1 + 2) continue;
     if (lamp.deck) {
+      if (paintedMastLamp(ctx, lamp.x + 0.3, lamp.y)) continue;
       rect(ctx, lamp.x + 0.3, lamp.y - 0.05, lamp.x + 0.6, lamp.y + 0.35, "#1a1c1e");
       rect(ctx, lamp.x + 0.36, lamp.y + 0.02, lamp.x + 0.54, lamp.y + 0.28, "#f6ecd0");
       continue;
@@ -1604,6 +1638,9 @@ function drawLamps(ctx, state, conditions, time, visible) {
     const angle = swing + Math.sin(time * 0.9 + lamp.x) * 0.02;
     const bx = lamp.x - Math.sin(angle) * 0.3;
     line(ctx, lamp.x, top, bx, top - 0.3, IRON, 0.025);
+    lamp.drawX = bx;
+    lamp.drawY = top - 0.42;
+    if (paintedShade(ctx, bx, top, lamp.warm, !state.systems.lampsOut?.[lamp.id])) continue;
     // Cage lamp / shade
     ctx.beginPath();
     ctx.moveTo(bx - 0.16, top - 0.38);
@@ -1614,12 +1651,30 @@ function drawLamps(ctx, state, conditions, time, visible) {
     ctx.fillStyle = lamp.warm ? "#3a5a40" : "#4a4c4a";
     ctx.fill();
     circle(ctx, bx, top - 0.42, 0.07, state.systems.lampsOut?.[lamp.id] ? "#4a4740" : "#fff2d0");
-    lamp.drawX = bx;
-    lamp.drawY = top - 0.42;
   }
 }
 
 // ───────────────────────────── sea ─────────────────────────────
+// Waterline inside the cutaway: a faint line so you can read how deep she sits. It lies on
+// the plating, behind everybody aboard.
+function drawWaterline(ctx, view, state, conditions) {
+  const wave = rogueWave(state);
+  ctx.save();
+  ctx.setTransform(view.shipMatrix);
+  hullPath(ctx);
+  ctx.clip();
+  ctx.setTransform(view.worldMatrix);
+  ctx.beginPath();
+  const x1 = view.worldBounds.x1 + 1;
+  for (let x = view.worldBounds.x0 - 1; x <= x1; x += 0.5) ctx.lineTo(x, seaHeight(x, state.seconds, conditions.weather.waves) + rogueHump(wave, x));
+  ctx.strokeStyle = "rgba(160,200,210,0.16)";
+  ctx.lineWidth = 0.04;
+  ctx.setLineDash([0.4, 0.3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
 function drawSea(ctx, view, state, conditions, fx) {
   const { weather, sky } = conditions;
   const t = state.seconds;
@@ -1680,22 +1735,6 @@ function drawSea(ctx, view, state, conditions, fx) {
   }
   ctx.restore();
 
-  // Waterline inside the cutaway: a faint line so you can read how deep she sits
-  ctx.save();
-  ctx.setTransform(view.shipMatrix);
-  hullPath(ctx);
-  ctx.clip();
-  ctx.setTransform(view.worldMatrix);
-  ctx.beginPath();
-  ctx.moveTo(surface[0][0], surface[0][1]);
-  for (const [x, y] of surface) ctx.lineTo(x, y);
-  ctx.strokeStyle = "rgba(160,200,210,0.16)";
-  ctx.lineWidth = 0.04;
-  ctx.setLineDash([0.4, 0.3]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
   // Spray
   for (const drop of fx.spray) {
     circle(ctx, drop.x, drop.y, drop.r, `rgba(225,235,240,${Math.max(0, drop.life) * 0.55})`);
@@ -1706,19 +1745,24 @@ function drawRain(ctx, view, conditions, time) {
   const rain = conditions.weather.rain;
   if (rain < 0.02) return;
   ctx.save();
-  // Clip rain away from enclosed rooms
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.beginPath();
-  ctx.rect(0, 0, view.width, view.height);
-  ctx.setTransform(view.shipMatrix);
-  for (const room of ROOMS) {
-    // Spaces below the main deck are already inside the hull path; listing them twice would cancel the clip
-    if ((room.open && !room.sheltered) || room.y < FLOORS.main - 0.1) continue;
-    ctx.rect(room.x0, room.y - 0.25, room.x1 - room.x0, room.ceil - room.y + 0.45);
+  // Clip rain away from enclosed rooms, one deck at a time: the decks overlap a little, and
+  // overlapping boxes in one even-odd clip would cancel and let it rain along the floors
+  const keepOut = (path) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(0, 0, view.width, view.height);
+    ctx.setTransform(view.shipMatrix);
+    path();
+    ctx.clip("evenodd");
+  };
+  const dry = ROOMS.filter((room) => !(room.open && !room.sheltered) && room.y >= FLOORS.main - 0.1);
+  for (const y of new Set(dry.map((room) => room.y))) {
+    keepOut(() => {
+      for (const room of dry) if (room.y === y) ctx.rect(room.x0, room.y - 0.25, room.x1 - room.x0, room.ceil - room.y + 0.45);
+    });
   }
-  hullBelowMainPath(ctx);
+  keepOut(() => hullBelowMainPath(ctx));
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clip("evenodd");
   const count = Math.round(rain * 520 * (view.width * view.height) / (1280 * 720));
   const slant = Math.min(0.9, conditions.weather.wind * 0.035);
   const length = view.ppm * 0.9;
@@ -1764,7 +1808,6 @@ function drawMask(mask, view, state, conditions, fx) {
   const time = state.seconds;
   drawDamageMask(ctx, state, time, view.shipBounds);
   drawLightsBelow(ctx, state, true);
-  drawBoarders(ctx, state, time, true, boarderFx(state, conditions, fx));
   ctx.save();
   ctx.setTransform(new DOMMatrix().scaleSelf(mask.canvas.width / view.width, mask.canvas.width / view.width).multiply(view.worldMatrix));
   drawPlankton(ctx, view, state, true);
@@ -1811,6 +1854,8 @@ function drawMask(mask, view, state, conditions, fx) {
     const room = ROOMS.find((entry) => entry.id === roomId);
     for (const x of xs) ctx.fillRect(x - 0.37, room.y + 1.13, 0.74, 0.94);
   }
+  shadePeople(mask, state, time, fx);
+  drawBoarders(ctx, state, time, true, boarderFx(state, conditions, fx));
   // Lanterns' globes
   ctx.fillStyle = "rgb(0,255,0)";
   for (const lantern of state.lanterns) if (!lantern.fallen) ctx.fillRect(lantern.x + 0.08, lantern.y + 1.32, 0.2, 0.2);
@@ -1824,6 +1869,7 @@ function drawMask(mask, view, state, conditions, fx) {
 // ───────────────────────────── damage ─────────────────────────────
 function drawTimberStack(ctx, x, y, count) {
   // Baulks of shoring timber, one per repair left
+  if (paintedTimber(ctx, x, y, count)) return;
   for (let i = 0; i < count; i += 1) {
     const row = Math.floor(i / 3);
     const col = i % 3;
@@ -1839,18 +1885,20 @@ function drawBreaches(ctx, state, time, visible) {
     const hx = breach.x;
     const hy = breach.y + (big ? 0.55 : 0.4);
     // Torn plating on the far side of the hull
-    ctx.beginPath();
-    for (let i = 0; i < 12; i += 1) {
-      const a = (i / 12) * TAU;
-      const r = (big ? 0.42 : 0.18) * (0.7 + hash(breach.id, i) * 0.6);
-      ctx.lineTo(hx + Math.cos(a) * r * 1.3, hy + Math.sin(a) * r);
+    if (!paintedHole(ctx, breach, hx, hy, big)) {
+      ctx.beginPath();
+      for (let i = 0; i < 12; i += 1) {
+        const a = (i / 12) * TAU;
+        const r = (big ? 0.42 : 0.18) * (0.7 + hash(breach.id, i) * 0.6);
+        ctx.lineTo(hx + Math.cos(a) * r * 1.3, hy + Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "#050809";
+      ctx.fill();
+      ctx.strokeStyle = "#6a3a24";
+      ctx.lineWidth = 0.05;
+      ctx.stroke();
     }
-    ctx.closePath();
-    ctx.fillStyle = "#050809";
-    ctx.fill();
-    ctx.strokeStyle = "#6a3a24";
-    ctx.lineWidth = 0.05;
-    ctx.stroke();
     // Jets of sea water, thinner as the shoring goes in
     const flow = (1 - breach.patch * 0.85) * (big ? 1 : 0.45);
     ctx.lineCap = "round";
@@ -1858,23 +1906,15 @@ function drawBreaches(ctx, state, time, visible) {
       const dir = j % 2 ? 1 : -1;
       const reach = (0.6 + hash(breach.id + 9, j) * 1.4) * flow;
       const lift = (0.2 + hash(breach.id + 5, j) * 0.5) * flow;
-      ctx.beginPath();
-      ctx.moveTo(hx, hy);
-      ctx.quadraticCurveTo(hx + dir * reach * 0.5, hy + lift, hx + dir * reach, breach.y);
-      ctx.strokeStyle = `rgba(190, 220, 230, ${0.35 + 0.25 * flow})`;
-      ctx.lineWidth = 0.04 + 0.05 * flow;
-      ctx.setLineDash([0.18, 0.12]);
-      ctx.lineDashOffset = -time * 3 - j;
-      ctx.stroke();
+      drawJet(ctx, [[hx, hy], [hx + dir * reach * 0.5, hy + lift], [hx + dir * reach, breach.y]], flow, time, j);
     }
-    ctx.setLineDash([]);
     // Spray at the floor
     for (let k = 0; k < 8 * flow; k += 1) {
       const sx = hx + (hash(breach.id, k + Math.floor(time * 8)) - 0.5) * 2.4 * flow;
       circle(ctx, sx, breach.y + 0.05 + hash(breach.id + 2, k + Math.floor(time * 8)) * 0.3, 0.03, "rgba(220,235,240,0.5)");
     }
     // Shoring: planks over the hole, then a strut down to the deck
-    if (breach.patch > 0) {
+    if (breach.patch > 0 && !paintedShoring(ctx, hx, hy, breach.y, breach.patch)) {
       const p = breach.patch;
       if (p > 0.15) rect(ctx, hx - 0.55, hy - 0.08, hx + 0.55, hy + 0.08, "#8a6a3a");
       if (p > 0.4) rect(ctx, hx - 0.08, hy - 0.5, hx + 0.08, hy + 0.5, "#9a7a46");
@@ -1892,28 +1932,78 @@ function drawHatchDamage(ctx, state, conditions, time) {
     const torn = (1 - integrity) * (hatch.x1 - hatch.x0) * 0.8;
     if (integrity < 0.7) {
       // Open gap where the tarpaulin has gone
-      rect(ctx, hatch.x1 - 0.2 - torn, y - 0.32, hatch.x1 - 0.2, y + 0.01, "#08090a");
+      paintedTornHatch(ctx, hatch.x1 - 0.2 - torn, hatch.x1 - 0.2, y + 0.01);
     }
     // The loose end flogging in the wind
     const flap = Math.sin(time * (6 + wind * 0.3)) * 0.4 + Math.sin(time * 13.1) * 0.15;
     const ex = hatch.x1 - 0.2 - torn;
-    ctx.beginPath();
-    ctx.moveTo(ex, y);
-    ctx.quadraticCurveTo(ex - 0.5, y + 0.6 + flap, ex - 1.0 - torn * 0.2, y + 0.3 + flap * 1.6);
-    ctx.lineTo(ex - 0.8 - torn * 0.2, y + 0.1 + flap * 1.2);
-    ctx.quadraticCurveTo(ex - 0.3, y + 0.25 + flap * 0.5, ex + 0.2, y);
-    ctx.closePath();
-    ctx.fillStyle = "#5c5e44"; // the painted tarpaulin's own colour
-    ctx.fill();
+    drawTarpaulin(ctx, ex, y, torn * 0.2, flap);
     // Loose battens
     for (let b = 0; b < 3 * (1 - integrity); b += 1) {
       const bx = hatch.x0 + 0.5 + b * 1.4;
+      if (paintedBatten(ctx, bx, FLOORS.main + 0.05, 0.2 + b * 0.4, b)) continue;
       ctx.save();
       ctx.translate(bx, FLOORS.main + 0.05);
       ctx.rotate(0.2 + b * 0.4);
       rect(ctx, -0.35, 0, 0.35, 0.07, "#8a6a42");
       ctx.restore();
     }
+  }
+}
+
+// Tongues of flame: a deep red skin, an orange body and a yellow heart, each one twisting as
+// it climbs, with scraps tearing off the top. The colours are kept dark, because the fire's
+// own light falls on them too and would wash anything paler out to white.
+const FLAME = [[1, "150,30,5", 0.8], [0.68, "216,84,10", 0.85], [0.36, "250,176,66", 0.9]];
+function drawFlames(ctx, { count, seed, seat, spread, intensity, room, height, time, mask }) {
+  const y = room.y;
+  const tongues = [];
+  for (let i = 0; i < count; i += 1) {
+    const offset = (hash(seed, i) - 0.5) * spread;
+    const x = Math.max(room.x0 + 0.2, Math.min(room.x1 - 0.2, seat + offset)) + Math.sin(time * 2.3 + i * 1.9) * 0.05;
+    const near = 1 - Math.abs(offset) / (spread * 0.5 + 0.01);
+    const lick = 0.55 + 0.45 * Math.sin(time * (7 + hash(seed, i + 40) * 6) + i * 2.3) * Math.sin(time * 3.1 + i);
+    const h = Math.min(height - 0.15, (0.35 + intensity * 1.9 * (0.4 + near * 0.6)) * (0.35 + hash(seed, i + 80) * 0.8) * (0.7 + lick * 0.45));
+    tongues.push({ x, h, w: 0.09 + hash(seed, i + 120) * 0.12 + intensity * 0.07, i });
+  }
+  const tongue = ({ x, h, w, i }, k) => {
+    const [H, W] = [h * (0.35 + k * 0.65), w * (0.3 + k * 0.7)];
+    const sway = (at) => Math.sin(time * 5.2 + i * 1.7 - at * 3.4) * 0.13 * h * at;
+    ctx.beginPath();
+    ctx.moveTo(x - W * 0.7, y);
+    ctx.bezierCurveTo(x - W * 1.5, y + H * 0.22, x - W * 0.9 + sway(0.4), y + H * 0.42, x - W * 0.35 + sway(0.65), y + H * 0.66);
+    ctx.quadraticCurveTo(x - W * 0.1 + sway(0.85), y + H * 0.84, x + sway(1), y + H);
+    ctx.quadraticCurveTo(x + W * 0.45 + sway(0.8), y + H * 0.76, x + W * 0.55 + sway(0.6), y + H * 0.56);
+    ctx.bezierCurveTo(x + W * 0.7 + sway(0.4), y + H * 0.4, x + W * 1.5, y + H * 0.2, x + W * 0.7, y);
+    ctx.closePath();
+  };
+  if (mask) {
+    ctx.fillStyle = "rgb(0,34,0)";
+    for (const t of tongues) {
+      tongue(t, 0.8);
+      ctx.fill();
+    }
+    return;
+  }
+  for (const [k, rgb, alpha] of FLAME) {
+    for (const t of tongues) {
+      const top = t.h * (0.35 + k * 0.65);
+      const g = ctx.createLinearGradient(0, y, 0, y + top);
+      g.addColorStop(0, `rgba(${rgb},${alpha})`);
+      g.addColorStop(0.55, `rgba(${rgb},${alpha * 0.75})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      tongue(t, k);
+      ctx.fill();
+    }
+  }
+  for (const { x, h, w, i } of tongues) {
+    const life = (time * (0.9 + hash(seed, i + 160) * 0.6) + hash(seed, i + 170)) % 1;
+    if (h * (1 + life * 0.5) > height - 0.2) continue;
+    ctx.beginPath();
+    ctx.ellipse(x + Math.sin(time * 4 + i) * 0.1, y + h * (0.9 + life * 0.55), w * 0.22 * (1 - life), w * 0.6 * (1 - life), Math.sin(time * 3 + i) * 0.4, 0, TAU);
+    ctx.fillStyle = `rgba(216,84,10,${0.7 * (1 - life)})`;
+    ctx.fill();
   }
 }
 
@@ -1935,40 +2025,13 @@ function drawFires(ctx, state, time, visible, mask) {
     const width = room.x1 - room.x0;
     const seat = room.x0 + width * (0.25 + hash(room.x0 * 7, 3) * 0.5);
     const spread = width * Math.min(1, 0.12 + intensity * 0.9);
-    const count = Math.max(3, Math.round(spread * 3.2));
+    const count = Math.max(4, Math.round(spread * 5));
     const seed = Math.round(room.x0 * 13);
-    for (let i = 0; i < count; i += 1) {
-      const offset = (hash(seed, i) - 0.5) * spread;
-      const fx = Math.max(room.x0 + 0.2, Math.min(room.x1 - 0.2, seat + offset)) + Math.sin(time * 2.3 + i * 1.9) * 0.06;
-      const nearSeat = 1 - Math.abs(offset) / (spread * 0.5 + 0.01);
-      const lick = 0.55 + 0.45 * Math.sin(time * (7 + hash(seed, i + 40) * 6) + i * 2.3) * Math.sin(time * 3.1 + i);
-      const h = Math.min(height - 0.15, (0.35 + intensity * 1.9 * (0.4 + nearSeat * 0.6)) * (0.45 + hash(seed, i + 80) * 0.7) * (0.75 + lick * 0.4));
-      const w = 0.14 + hash(seed, i + 120) * 0.22 + intensity * 0.12;
-      const lean = Math.sin(time * 4.2 + i) * 0.14 * h;
-      const shape = () => {
-        ctx.beginPath();
-        ctx.moveTo(fx - w, room.y);
-        ctx.bezierCurveTo(fx - w * 1.1, room.y + h * 0.35, fx - w * 0.2 + lean * 0.5, room.y + h * 0.6, fx + lean, room.y + h);
-        ctx.bezierCurveTo(fx + w * 0.3 + lean * 0.5, room.y + h * 0.55, fx + w * 1.1, room.y + h * 0.3, fx + w, room.y);
-        ctx.closePath();
-      };
-      shape();
-      if (mask) {
-        ctx.fill();
-        continue;
-      }
-      const gradient = ctx.createLinearGradient(0, room.y, 0, room.y + h);
-      gradient.addColorStop(0, "rgba(255,245,200,0.95)");
-      gradient.addColorStop(0.35, "rgba(255,170,60,0.85)");
-      gradient.addColorStop(0.8, "rgba(220,70,20,0.45)");
-      gradient.addColorStop(1, "rgba(160,30,10,0)");
-      ctx.fillStyle = gradient;
-      ctx.fill();
-    }
+    drawFlames(ctx, { count, seed, seat, spread, intensity, room, height, time, mask });
     if (!mask) {
       // Glowing bed of burning stuff, and sparks lifting off it
       const bed = ctx.createLinearGradient(0, room.y, 0, room.y + 0.25);
-      bed.addColorStop(0, "rgba(255,150,50,0.8)");
+      bed.addColorStop(0, "rgba(230,110,24,0.7)");
       bed.addColorStop(1, "rgba(255,90,20,0)");
       ctx.fillStyle = bed;
       ctx.fillRect(seat - spread / 2, room.y, spread, 0.25);
@@ -2072,11 +2135,11 @@ function drawStoryProps(ctx, state, time) {
         ctx.save();
         ctx.translate(x, FLOORS.main + (i === 3 ? 0.3 : 0.44));
         ctx.rotate(i === 3 ? Math.PI / 2 + tumble : 0);
-        rect(ctx, -0.3, -0.44, 0.3, 0.44, i % 2 ? "#4a3a24" : "#3b3f33");
-        rect(ctx, -0.3, 0.12, 0.3, 0.17, "rgba(0,0,0,0.35)");
-        rect(ctx, -0.3, -0.2, 0.3, -0.15, "rgba(0,0,0,0.35)");
-        rect(ctx, -0.18, -0.44, -0.08, 0.44, "rgba(255,235,190,0.22)");
-        rect(ctx, 0.18, -0.44, 0.3, 0.44, "rgba(0,0,0,0.3)");
+        if (!paintedDrum(ctx, i)) {
+          rect(ctx, -0.3, -0.44, 0.3, 0.44, i % 2 ? "#4a3a24" : "#3b3f33");
+          rect(ctx, -0.3, 0.12, 0.3, 0.17, "rgba(0,0,0,0.35)");
+          rect(ctx, -0.3, -0.2, 0.3, -0.15, "rgba(0,0,0,0.35)");
+        }
         ctx.restore();
       }
       line(ctx, ev.x - 2.4, FLOORS.main + 0.05, ev.x + 1.6, FLOORS.main + 0.05, "rgba(190,170,120,0.35)", 0.03);
@@ -2084,7 +2147,7 @@ function drawStoryProps(ctx, state, time) {
     if (ev.type === "vent") {
       // Seas pouring down the open ventilator shaft
       const x = STORY_SPOTS.vent.x;
-      rect(ctx, x - 0.35, FLOORS.upper, x + 0.35, FLOORS.upper + 0.5, "#2a2d2e");
+      if (!paintedVentStump(ctx, x, FLOORS.upper)) rect(ctx, x - 0.35, FLOORS.upper, x + 0.35, FLOORS.upper + 0.5, "#2a2d2e");
       for (let i = 0; i < 10; i += 1) {
         const fall = (time * 1.6 + hash(301, i)) % 1;
         const px = x + (hash(302, i) - 0.5) * 0.5;

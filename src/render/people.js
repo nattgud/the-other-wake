@@ -1,5 +1,6 @@
 // The watchkeeper and the hurricane lantern, drawn in ship-local metres (y up).
 import { customImage } from "../assets/assets.js";
+import { paintedLantern } from "./trouble.js";
 import { drawClimbing, drawFigure, oilskins } from "./figure.js";
 
 const TAU = Math.PI * 2;
@@ -28,6 +29,10 @@ export function drawLantern(ctx, x, y, time, lit, swing = 0) {
     const h = 0.4;
     const w = (custom.image.width / custom.image.height) * h;
     ctx.drawImage(custom.image, -w / 2, 0, w, h);
+    ctx.restore();
+    return;
+  }
+  if (paintedLantern(ctx, time, lit)) {
     ctx.restore();
     return;
   }

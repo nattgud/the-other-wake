@@ -352,6 +352,39 @@ function sparks(systems, time, each) {
   });
 }
 
+// The gauge glass, and the safety valve's pipe with the lever a man can reach
+export function drawBoilerFittings(ctx, time, systems, shake) {
+  const [x, lo, hi] = [52.36, FLOORS.tween - 0.95, FLOORS.tween + 0.15];
+  box(ctx, x - 0.12, lo - 0.04, x + 0.12, hi + 0.04, "#1d1a17");
+  box(ctx, x - 0.045, lo, x + 0.045, hi, "#5d6e70");
+  const level = lo + (hi - lo) * (0.56 + Math.sin(time * 1.1) * 0.02);
+  box(ctx, x - 0.045, lo, x + 0.045, level, "#28484c");
+  box(ctx, x - 0.045, level - 0.012, x + 0.045, level, "#a9c4c0");
+  box(ctx, x - 0.03, lo, x - 0.014, hi, "rgba(255,255,255,0.35)");
+  for (const y of [lo, hi]) {
+    box(ctx, x - 0.09, y - 0.05, x + 0.09, y + 0.05, vertical(ctx, y - 0.05, y + 0.05, [[0, "#5a4018"], [0.6, "#d8ae58"], [1, "#8d6a2c"]]));
+    rivet(ctx, x + 0.13, y, 0.028);
+  }
+  const px = 53.25;
+  const pivot = Y0 + 1.5;
+  pipe(ctx, [[px, FLOORS.tween + 1.1], [px, pivot]], 0.12, "#a5977f", "#3a342b");
+  for (const y of [FLOORS.tween + 1.06, FLOORS.tween - 0.35, pivot + 0.2]) flange(ctx, px, y, 0.12, true);
+  // A cast lever with a turned brass grip; it rattles and glows when the valve has stuck
+  ctx.save();
+  ctx.translate(px, pivot);
+  ctx.rotate(Math.atan2(-0.35, 0.5 + shake));
+  const iron = systems.valveStuck ? [[0, "#5a1c10"], [0.65, "#d8603a"], [1, "#8a3018"]] : [[0, "#1f2224"], [0.65, "#7d868a"], [1, "#3a4043"]];
+  box(ctx, 0, -0.03, 0.4, 0.03, vertical(ctx, -0.03, 0.03, iron));
+  box(ctx, 0.36, -0.042, 0.62, 0.042, vertical(ctx, -0.042, 0.042, [[0, "#5a4018"], [0.65, "#e0b862"], [1, "#8d6a2c"]]));
+  for (const at of [0.4, 0.49, 0.58]) box(ctx, at, -0.042, at + 0.012, 0.042, "rgba(40,25,8,0.55)");
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.1, 0, TAU);
+  ctx.fillStyle = vertical(ctx, -0.1, 0.1, [[0, "#1f2224"], [1, "#6d7679"]]);
+  ctx.fill();
+  ctx.restore();
+  rivet(ctx, px, pivot, 0.04);
+}
+
 export function drawSparks(ctx, time, systems) {
   if (!getArt()) return;
   sparks(systems, time, (x, y, a) => box(ctx, x - 0.011, y - 0.011, x + 0.011, y + 0.011, `rgba(255,170,70,${a})`));

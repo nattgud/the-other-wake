@@ -1,5 +1,6 @@
 // What comes aboard, what reaches over her side at dawn, and the crew's guns.
 // Ship-local coordinates (metres, y up) unless noted.
+import { paintedPlank, paintedRifle, paintedShell } from "./trouble.js";
 import { soaked } from "./figure.js";
 import { lookOf } from "./people.js";
 import { FLOORS, roomAt } from "../game/ship.js";
@@ -48,15 +49,18 @@ export function drawBoarders(ctx, state, time, emissive = false, fx = {}) {
           const v = 1 - u;
           return [v * v * src.x + 2 * u * v * mx + u * u * cx, v * v * src.y + 2 * u * v * my + u * u * cy];
         };
-        const [x0, y0] = at(t0);
-        const [x1, y1] = at(t1);
-        ctx.strokeStyle = emissive ? `rgba(0, ${Math.round(150 * k)}, 0, 1)` : `rgba(255, 226, 160, ${0.5 * k})`;
-        ctx.lineWidth = 0.025 + 0.03 * (1 - phase);
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
+        // A thread thin as hair at the tail, brightening towards the hole
+        const steps = 5;
+        for (let n = 0; n < steps; n += 1) {
+          const glow = k * ((n + 1) / steps) ** 1.5;
+          ctx.strokeStyle = emissive ? `rgba(0, ${Math.round(150 * glow)}, 0, 1)` : `rgba(255, 226, 160, ${0.5 * glow})`;
+          ctx.lineWidth = (0.007 + 0.022 * ((n + 1) / steps)) * (1.2 - phase * 0.5);
+          ctx.lineCap = n === steps - 1 ? "round" : "butt";
+          ctx.beginPath();
+          ctx.moveTo(...at(t0 + ((t1 - t0) * n) / steps));
+          ctx.lineTo(...at(t0 + ((t1 - t0) * (n + 1)) / steps));
+          ctx.stroke();
+        }
       }
     }
     if (emissive) continue;
@@ -454,7 +458,7 @@ export function drawCarried(ctx, player) {
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.scale(player.facing || 1, 1);
-  if (player.rifle) {
+  if (player.rifle && !paintedRifle(ctx)) {
     ctx.strokeStyle = "#3a2a1a";
     ctx.lineWidth = 0.06;
     ctx.beginPath();
@@ -468,13 +472,13 @@ export function drawCarried(ctx, player) {
     ctx.lineTo(0.1, 1.95);
     ctx.stroke();
   }
-  if (player.item === "timber") {
+  if (player.item === "timber" && !paintedPlank(ctx)) {
     ctx.fillStyle = "#6b4d2c";
     ctx.fillRect(0.15, 0.45, 0.11, 1.35);
     ctx.fillStyle = "rgba(255,235,200,0.2)";
     ctx.fillRect(0.23, 0.45, 0.02, 1.35);
   }
-  if (player.item === "shell") {
+  if (player.item === "shell" && !paintedShell(ctx)) {
     ctx.fillStyle = "#8a7a3a";
     ctx.fillRect(0.12, 0.95, 0.12, 0.48);
     ctx.fillStyle = "#5a5f62";
