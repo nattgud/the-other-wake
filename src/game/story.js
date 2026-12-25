@@ -1032,6 +1032,11 @@ const EVENTS = {
     start(state, ev) {
       const s = state.systems;
       const open = COMPARTMENTS.filter((c) => s.valves[c.id] && s.water[c.id] > 5).sort((a, b) => s.water[b.id] - s.water[a.id]);
+      // In the hour that comes back nothing need be pumping where something was the first time
+      if (!open.length) {
+        ev.done = true;
+        return;
+      }
       ev.comp = open[0].id;
       ev.progress = 0;
       s.choked = ev.comp;
@@ -1115,6 +1120,11 @@ export function startEvent(state, type, weather) {
   story.active.push(ev);
   const logged = state.log.length;
   EVENTS[type].start(state, ev, weather);
+  // Nothing for it to happen to: it never was, and no alert may ask about it
+  if (ev.done) {
+    story.active.splice(story.active.indexOf(ev), 1);
+    return ev;
+  }
   // The unexplained gets a heading of its own on screen and a line in the journal
   const said = state.log.slice(logged).find((entry) => entry.severity >= 1);
   if (OMENS[type] && said) {

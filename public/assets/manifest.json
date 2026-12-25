@@ -7,9 +7,42 @@
     "texture:tread": "images/textures/metal_plate.jpg"
   },
   "music": {
+    "menu": {"src": "audio/music-title.ogg", "volume": 0.7},
+    "evening": {"src": ["audio/music-winter.ogg", "audio/music-hope.ogg"], "volume": 0.6, "gap": 70},
+    "night": {"src": ["audio/music-lost.ogg", "audio/music-shadows.ogg", "audio/music-pale.ogg", "audio/music-cold.ogg", "audio/music-drone.ogg"], "volume": 0.55, "gap": 130},
+    "storm": {"src": ["audio/music-menacing.ogg", "audio/music-drone.ogg"], "volume": 0.65, "gap": 60},
+    "dawn": {"src": ["audio/music-cold.ogg"], "volume": 0.7, "gap": 20},
+    "reveal": {"src": "audio/music-caverns.ogg", "volume": 0.9}
   },
   "ambience": {
+    "engine": {"src": "audio/loop-engine.ogg", "volume": 1.08},
+    "hull": {"src": "audio/loop-hull.ogg", "volume": 0.76},
+    "rain": {"src": "audio/loop-rain.ogg", "volume": 2.79},
+    "sea": {"src": "audio/loop-sea.ogg", "volume": 1.48},
+    "wind": {"src": "audio/loop-wind.ogg", "volume": 1.33},
+    "wind-gust": {"src": "audio/loop-wind-gust.ogg", "volume": 1.3}
   },
   "sounds": {
+    "bell": {"src": "audio/bell.ogg", "volume": 0.88, "vary": 0},
+    "bulb-pop": {"src": ["audio/bulb-pop-1.ogg", "audio/bulb-pop-2.ogg", "audio/bulb-pop-3.ogg", "audio/bulb-pop-4.ogg"], "volume": 0.29},
+    "creak": {"src": ["audio/creak-1.ogg", "audio/creak-2.ogg", "audio/creak-3.ogg", "audio/creak-4.ogg", "audio/creak-5.ogg"], "volume": 0.16},
+    "creature-die": {"src": ["audio/creature-die-1.ogg", "audio/creature-die-2.ogg", "audio/creature-die-3.ogg"], "volume": 0.36},
+    "creature-hit": {"src": ["audio/creature-hit-1.ogg", "audio/creature-hit-2.ogg", "audio/creature-hit-3.ogg"], "volume": 0.39},
+    "deep-horn": {"src": "audio/deep-horn.ogg", "volume": 0.6, "vary": 0},
+    "door": {"src": ["audio/door-1.ogg", "audio/door-2.ogg"], "volume": 0.74},
+    "footstep-metal": {"src": ["audio/footstep-metal-1.ogg", "audio/footstep-metal-2.ogg", "audio/footstep-metal-3.ogg"], "volume": 0.32},
+    "footstep-wood": {"src": ["audio/footstep-wood-1.ogg", "audio/footstep-wood-2.ogg", "audio/footstep-wood-3.ogg", "audio/footstep-wood-4.ogg", "audio/footstep-wood-5.ogg", "audio/footstep-wood-6.ogg"], "volume": 0.19},
+    "groan": {"src": ["audio/groan-1.ogg", "audio/groan-2.ogg"], "volume": 0.92},
+    "gun": {"src": "audio/gun.ogg", "volume": 3.2},
+    "limb-slam": {"src": ["audio/limb-slam-1.ogg", "audio/limb-slam-2.ogg"], "volume": 2.8},
+    "rifle": {"src": ["audio/rifle-1.ogg", "audio/rifle-2.ogg"], "volume": 1.2},
+    "rifle-bolt": {"src": ["audio/rifle-bolt-1.ogg", "audio/rifle-bolt-2.ogg", "audio/rifle-bolt-3.ogg"], "volume": 0.93},
+    "strike": {"src": ["audio/strike-1.ogg", "audio/strike-2.ogg"], "volume": 0.3},
+    "thunder": {"src": ["audio/thunder-1.ogg", "audio/thunder-2.ogg", "audio/thunder-3.ogg", "audio/thunder-4.ogg", "audio/thunder-5.ogg"], "volume": 0.8},
+    "timber": {"src": ["audio/timber-1.ogg", "audio/timber-2.ogg", "audio/timber-3.ogg"], "volume": 0.24},
+    "valve": {"src": ["audio/valve-1.ogg", "audio/valve-2.ogg"], "volume": 0.2},
+    "wave-hit": {"src": ["audio/wave-hit-1.ogg", "audio/wave-hit-2.ogg", "audio/wave-hit-3.ogg"], "volume": 1.05},
+    "wet": {"src": ["audio/wet-1.ogg", "audio/wet-2.ogg", "audio/wet-3.ogg"], "volume": 0.47},
+    "whistle": {"src": "audio/whistle.ogg", "volume": 0.6, "vary": 0}
   }
 }

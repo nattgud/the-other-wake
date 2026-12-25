@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { addWatchkeeper, createVoyage, stepVoyage } from "../src/game/sim.js";
-import { actionsFor } from "../src/game/systems.js";
+import { actionsFor, shipReport } from "../src/game/systems.js";
 import { ACTS, EVENT_TYPES, STORY_SPOTS, actOf, revealRise, startEvent, stepStory } from "../src/game/story.js";
 
 const WEATHER = { waves: 3, rain: 0.5, fog: 0.6, wind: 0.5, lightning: 0 };
@@ -127,4 +127,15 @@ test("story actions reach the ship's action list", () => {
   player.mode = "walk";
   const ids = actionsFor(state, player).map((a) => a.id);
   assert.ok(ids.some((id) => id.startsWith("story-")), ids.join(", "));
+});
+
+test("an event with nothing to happen to leaves no trace, whatever the hour that comes back asks for", () => {
+  const { state } = voyage();
+  assert.equal(Object.values(state.systems.water).some((w) => w > 5), false);
+  startEvent(state, "choked", WEATHER);
+  state.systems.sealed = { hold1: true, hold2: true, hold3: true, hold4: true };
+  startEvent(state, "torn", WEATHER);
+  assert.ok(!state.story.active.some((ev) => ev.type === "choked" || ev.type === "torn"));
+  hold(state, 1);
+  assert.doesNotThrow(() => shipReport(state));
 });

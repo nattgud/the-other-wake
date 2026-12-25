@@ -64,7 +64,7 @@ export function customImage(key) {
 export function customAudio(group, key) {
   const entry = state.manifest[group]?.[key];
   if (!entry) return [];
-  const list = Array.isArray(entry) ? entry : [typeof entry === "string" ? entry : entry.src];
+  const list = [typeof entry === "string" || Array.isArray(entry) ? entry : entry.src].flat();
   return list.filter(Boolean).map(resolve);
 }
 

@@ -122,7 +122,7 @@ export function createSystems(seed = 1) {
     fires: {},
     bearing: { state: "ok", timer: 0, repair: 0 },
     timber: { carpenter: 4, bosun: 6 },
-    dunnage: 18, // spare cargo timber the carpenter can saw into shores
+    dunnage: 54, // spare cargo timber the carpenter can saw into shores: enough for a whole four-hour night
     sawing: 0,
     sinkage: 0,
     trim: 0,
@@ -856,15 +856,17 @@ export function actionsFor(state, player) {
     });
   }
   if (at(STATIONS.carpenter, 1.0) && player.item !== "timber") {
+    // More hands bring more leaks, so the same stack of wood goes further for them
+    const perCut = 2 / crewLoad(state);
     list.push({
-      id: "saw-timber", kind: "hold", progress: s.sawing, enabled: s.dunnage >= 2 && s.timber.carpenter < 6,
+      id: "saw-timber", kind: "hold", progress: s.sawing, enabled: s.dunnage >= perCut && s.timber.carpenter < 6,
       label: "Saw timber props from spare wood",
-      hint: s.dunnage < 2 ? "No spare wood left to cut" : s.timber.carpenter >= 6 ? "The rack is full" : `Makes 2 props · wood for ${Math.floor(s.dunnage / 2) * 2} more`,
+      hint: s.dunnage < perCut ? "No spare wood left to cut" : s.timber.carpenter >= 6 ? "The rack is full" : `Makes 2 props · wood for ${Math.floor(s.dunnage / perCut) * 2} more`,
       run(dt) {
         s.sawing += dt / 10;
         if (s.sawing >= 1) {
           s.sawing = 0;
-          s.dunnage -= 2;
+          s.dunnage -= perCut;
           s.timber.carpenter += 2;
           state.events.push({ type: "sound", name: "timber", x: player.x, y: player.y });
         }

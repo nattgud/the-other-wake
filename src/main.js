@@ -906,6 +906,8 @@ function readInput() {
 
 // ───────────── loop ─────────────
 function frame(now) {
+  // Asked for first, so a fault in one frame can never stop the whole night
+  requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
 
@@ -936,7 +938,6 @@ function frame(now) {
   const conditions = getConditions(voyage);
   renderer.render(voyage, conditions, myId, mode === "paused" && role === "solo" ? 0 : dt);
   updateSound(conditions, dt);
-  requestAnimationFrame(frame);
 }
 
 function stepHost(dt) {
@@ -1091,7 +1092,8 @@ function updateSound(conditions, dt) {
     : voyage.clock < 110 ? "evening"
     : voyage.clock >= REVEAL_AT + 14 ? "reveal"
     : voyage.clock >= REVEAL_AT - 30 ? "dawn"
-    : weather.waves > 3.2 ? "storm" : "night";
+    // Once the storm music has begun, the sea has to drop well off before it stops
+    : weather.waves > (sound.music.key === "storm" ? 2.7 : 3.2) ? "storm" : "night";
   sound.setMusic(music);
 }
 

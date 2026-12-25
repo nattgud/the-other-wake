@@ -5,7 +5,7 @@ export const GUIDES = {
     title: "Something aboard",
     steps: [
       "You cannot see it. You can see the light: lamps near it bend towards it and go dim, and where it stands is darker than the dark.",
-      "Get a rifle and cartridges from the arms locker in the captain's cabin. More cartridges can be loaded at the carpenter's bench aft, from the powder kept there.",
+      "Get a rifle and cartridges from the arms locker in the captain's cabin. More cartridges can be loaded at the engineers' bench in the engine room, from the powder kept there.",
       "Shoot into the dark where the light runs. Each muzzle flash shows it for an instant.",
       "If it seizes someone, shoot it or beat it off quickly, or it drags them away.",
     ],

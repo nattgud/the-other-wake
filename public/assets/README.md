@@ -1,6 +1,6 @@
 # Custom art, music and sound
 
-Everything in *The Other Wake* is drawn and synthesised in code, so the game runs with no files at all.
+*The Other Wake* can draw and synthesise everything in code, so it runs even if every file here is missing.
 Every key below can be replaced with your own file. To do that:
 
 1. Put the file in `public/assets/images/` or `public/assets/audio/`.
@@ -24,7 +24,9 @@ Every key below can be replaced with your own file. To do that:
 ```
 
 A sound may be a single path or a list of variants (one is picked at random each time).
-Music and ambience entries may also be objects: `{ "src": "audio/x.ogg", "volume": 0.6 }`.
+Any audio entry may also be an object: `{ "src": "audio/x.ogg", "volume": 0.6 }`, where `src` may be a list too.
+Sounds take `vary` (how much the pitch wanders each time, 0.06 if left out, 0 for bells and horns).
+Music takes `gap`: the tracks then play in turn with about that many seconds of silence between them. Without it, one track loops.
 
 Use `.ogg` or `.mp3` for audio (`.ogg` loops seamlessly). Use `.png` or `.webp` for images; transparency is respected.
 All art is lit by the game's lighting, so paint it **evenly lit and fairly bright**. The night, the lanterns and the shadows are added on top.
@@ -85,7 +87,7 @@ Music plays only if you supply it; the game has no built-in score. Tracks loop a
 
 Each replaces a synthesised layer. The game still controls its volume (for example, wind is loud on deck and muffled inside).
 
-`wind`, `sea`, `rain`, `engine`, `hull`
+`wind`, `wind-gust`, `sea`, `rain`, `engine`, `hull`
 
 ## Sounds
 

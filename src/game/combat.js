@@ -5,7 +5,7 @@
 //
 // What comes aboard in the night can be killed. What rises at dawn cannot: the most the
 // crew can do is drive its limbs back and keep it from breaking her until the sun is up.
-import { CONNECTORS, FLOORS, HATCHES, LAMPS, ROOMS, connectorLength, connectorPoint, floorNameAt, getRoom, roomAt, walkableSpan } from "./ship.js";
+import { CONNECTORS, FLOORS, HATCHES, LAMPS, ROOMS, connectorLength, connectorPoint, floorNameAt, getRoom, roomAt, roomContaining, walkableSpan } from "./ship.js";
 import { STATIONS, addBreach, compartmentAt, crewLoad, getCompartment, heavySea, log, random, seaLevelAt, storyHooks, strike } from "./systems.js";
 import { NIGHT_END, REVEAL_AT, clamp } from "./world.js";
 import { echoAt } from "./loop.js";
@@ -54,7 +54,7 @@ function sameSpan(ax, bx, y) {
 }
 
 function roomName(x, y) {
-  return roomAt(x, y)?.name ?? "deck";
+  return (roomAt(x, y) ?? roomContaining(x, y + 0.3))?.name ?? "deck";
 }
 
 // ───────────────────────────── the dawn ─────────────────────────────
@@ -152,7 +152,8 @@ export function stepFinale(state, dt, weather) {
 function slam(state, limb) {
   const f = state.story.finale;
   const s = state.systems;
-  f.harm += 0.075;
+  // A bigger crew faces more limbs, so each blow takes less out of her
+  f.harm += 0.075 / crewLoad(state) ** 0.5;
   sound(state, "limb-slam", limb.x, FLOORS.main);
   state.events.push({ type: "shake", amount: 3 });
   state.ship.heaveVel -= 0.8;
@@ -489,7 +490,9 @@ function climb(state, b, dt) {
   if (b.t >= 1 || b.t <= 0) {
     const end = b.t >= 1 ? c.top : c.bottom;
     const next = CONNECTORS.find((entry) => entry !== c && (b.dir > 0 ? near(entry.bottom, end) : near(entry.top, end)));
-    if (next) {
+    // Whoever it is after may be on the landing, half way down a long flight: step off there
+    const target = targetOf(state, b);
+    if (next && !(target && Math.abs(target.y - end.y) < 0.01)) {
       b.connector = next.id;
       b.t = b.dir > 0 ? 0 : 1;
     } else {
@@ -565,10 +568,10 @@ function urgentActions(state, player) {
           if (b) {
             b.seize = null;
             b.stun = 2;
-            b.x = clamp(b.x + (b.x >= player.x ? 1.6 : -1.6), 0.5, 95.5);
+            // Thrown back, but never past a bulkhead or off the edge of the deck
             const floor = floorNameAt(b.y);
-            const span = floor && walkableSpan(floor, b.x);
-            if (span) b.x = clamp(b.x, span.x0, span.x1);
+            const span = (floor && (walkableSpan(floor, b.x) ?? walkableSpan(floor, player.x))) || { x0: 0.5, x1: 95.5 };
+            b.x = clamp(b.x + (b.x >= player.x ? 1.6 : -1.6), span.x0, span.x1);
           }
           sound(state, "creature-hit", player.x, player.y);
         }
@@ -686,16 +689,18 @@ function stationActions(state, player) {
     }
   }
   if (at(player, ARMS.bench, 1)) {
+    // More hands bring more of them aboard, so the same powder goes further for a bigger crew
+    const left = Math.floor(arms.powder * crewLoad(state) + 1e-6);
     list.push({
-      id: "bench-load", kind: "hold", enabled: arms.powder > 0 && (player.rounds ?? 0) < POUCH, progress: player.loading ?? 0,
+      id: "bench-load", kind: "hold", enabled: left > 0 && (player.rounds ?? 0) < POUCH, progress: player.loading ?? 0,
       label: "Reload cartridges",
-      hint: arms.powder <= 0 ? "No powder left" : (player.rounds ?? 0) >= POUCH ? "Your pouch is full" : `Melt lead, press bullets, fill the brass · powder for ${arms.powder} more`,
+      hint: left <= 0 ? "No powder left" : (player.rounds ?? 0) >= POUCH ? "Your pouch is full" : `Melt lead, press bullets, fill the brass · powder for ${left} more`,
       run(dt) {
         player.loading = (player.loading ?? 0) + dt / 6;
         if (player.loading >= 1) {
           player.loading = 0;
-          const made = Math.min(5, arms.powder, POUCH - (player.rounds ?? 0));
-          arms.powder -= made;
+          const made = Math.min(5, left, POUCH - (player.rounds ?? 0));
+          arms.powder = Math.max(0, arms.powder - made / crewLoad(state));
           player.rounds = (player.rounds ?? 0) + made;
           sound(state, "rifle-bolt", player.x, player.y);
         }

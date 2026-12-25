@@ -9,7 +9,7 @@ export class SoundSystem {
     this.ctx = null;
     this.volumes = { master: 0.85, music: 0.6, effects: 0.9 };
     this.buffers = new Map();
-    this.music = { key: null, element: null, fading: [] };
+    this.music = { key: null, track: null, next: 0 };
     this.lastStep = 0;
     this.creakTimer = 2;
   }
@@ -38,7 +38,11 @@ export class SoundSystem {
     this.ambience.connect(this.master);
     this.noise = makeNoise(ctx, 4);
     this.brown = makeBrownNoise(ctx, 6);
-    await this.buildLayers();
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = this.volumes.music;
+    this.musicBus.connect(this.master);
+    // The files load while the night begins; nothing waits for them
+    this.buildLayers();
   }
 
   async buildLayers() {
@@ -63,14 +67,15 @@ export class SoundSystem {
       const volume = customAudioOptions("ambience", name).volume ?? 1;
       return { source, filter, muffle, gain, custom: Boolean(custom), volume };
     };
-    this.layers = {
-      wind: await layer("wind", this.noise, "bandpass", 500, 0.8),
-      gust: await layer("wind-gust", this.noise, "bandpass", 900, 7),
-      sea: await layer("sea", this.brown, "lowpass", 420),
-      rain: await layer("rain", this.noise, "highpass", 1800),
-      engine: await layer("engine", makeEngineCycle(ctx), "lowpass", 1400),
-      hull: await layer("hull", this.brown, "lowpass", 90),
-    };
+    const [wind, gust, sea, rain, engine, hull] = await Promise.all([
+      layer("wind", this.noise, "bandpass", 500, 0.8),
+      layer("wind-gust", this.noise, "bandpass", 900, 7),
+      layer("sea", this.brown, "lowpass", 420),
+      layer("rain", this.noise, "highpass", 1800),
+      layer("engine", makeEngineCycle(ctx), "lowpass", 1400),
+      layer("hull", this.brown, "lowpass", 90),
+    ]);
+    this.layers = { wind, gust, sea, rain, engine, hull };
   }
 
   async loadBuffer(url) {
@@ -95,7 +100,7 @@ export class SoundSystem {
       this.sfx.gain.setTargetAtTime(value, now, 0.05);
       this.ambience.gain.setTargetAtTime(value, now, 0.05);
     }
-    if (kind === "music" && this.music.element) this.music.element.volume = value * (this.music.trackVolume ?? 1);
+    if (kind === "music") this.musicBus.gain.setTargetAtTime(value, now, 0.05);
   }
 
   // Called every frame with what the listener can hear.
@@ -148,53 +153,85 @@ export class SoundSystem {
   async play(name, { volume = 1, delay = 0, distance = 0 } = {}) {
     if (!this.ctx) return;
     const ctx = this.ctx;
-    const when = ctx.currentTime + delay;
+    const asked = ctx.currentTime;
     const urls = customAudio("sounds", name);
     if (urls.length) {
       const buffer = await this.loadBuffer(urls[Math.floor(Math.random() * urls.length)]);
       if (buffer) {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
+        const options = customAudioOptions("sounds", name);
+        // The same recording never sounds quite the same twice, unless it has a note of its own
+        source.playbackRate.value = 1 + (Math.random() * 2 - 1) * (options.vary ?? 0.06);
         const gain = ctx.createGain();
-        gain.gain.value = volume * (customAudioOptions("sounds", name).volume ?? 1);
-        source.connect(gain).connect(this.sfx);
-        source.start(when);
+        gain.gain.value = volume * (options.volume ?? 1) * (1 - distance * 0.6);
+        let out = source;
+        if (distance > 0) {
+          // Far off, only the low end carries
+          const far = ctx.createBiquadFilter();
+          far.type = "lowpass";
+          far.frequency.value = 6000 * (1 - Math.min(1, distance)) ** 2 + 250;
+          out = source.connect(far);
+        }
+        out.connect(gain).connect(this.sfx);
+        source.start(Math.max(ctx.currentTime, asked + delay));
         return;
       }
     }
     const synth = SYNTHS[name];
-    if (synth) synth(ctx, this.sfx, when, volume, this, distance);
+    if (synth) synth(ctx, this.sfx, Math.max(ctx.currentTime, asked + delay), volume, this, distance);
   }
 
-  // Cross-fade to a music cue if the player supplied one for it.
+  // Change to another music cue. A cue with several tracks plays them in turn, with a
+  // stretch of nothing but wind and engine between them (`gap`, in seconds).
   setMusic(key) {
-    if (this.music.key === key) return;
+    if (this.music.key === key || !this.ctx) return;
     this.music.key = key;
-    const url = key ? customAudio("music", key)[0] : null;
-    const previous = this.music.element;
-    if (previous) fadeElement(previous, 0, 3000, () => previous.pause());
-    this.music.element = null;
-    if (!url) return;
-    const element = new Audio(url);
-    element.loop = true;
-    element.volume = 0;
-    this.music.trackVolume = customAudioOptions("music", key).volume ?? 1;
-    element.play().catch(() => {});
-    fadeElement(element, this.volumes.music * this.music.trackVolume, 3000);
-    this.music.element = element;
+    clearTimeout(this.music.timer);
+    this.stopTrack();
+    if (key && customAudio("music", key).length) this.playTrack(key, Math.floor(Math.random() * 100));
   }
-}
 
-function fadeElement(element, to, ms, done) {
-  const from = element.volume;
-  const start = performance.now();
-  const tick = () => {
-    const u = Math.min(1, (performance.now() - start) / ms);
-    element.volume = Math.max(0, Math.min(1, from + (to - from) * u));
-    if (u < 1) requestAnimationFrame(tick);
-    else done?.();
-  };
-  tick();
+  stopTrack() {
+    const track = this.music.track;
+    if (!track) return;
+    this.music.track = null;
+    track.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 1);
+    setTimeout(() => {
+      track.element.pause();
+      track.gain.disconnect();
+      URL.revokeObjectURL(track.element.src);
+    }, 5000);
+  }
+
+  async playTrack(key, index) {
+    const urls = customAudio("music", key);
+    const { volume = 1, gap = 0 } = customAudioOptions("music", key);
+    const url = urls[index % urls.length];
+    try {
+      // Fetched whole: phones refuse to stream from a server that cannot send parts of a file
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(response.status);
+      const blob = await response.blob();
+      if (this.music.key !== key) return; // the night has moved on meanwhile
+      const element = new Audio(URL.createObjectURL(blob));
+      element.loop = !gap;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      this.ctx.createMediaElementSource(element).connect(gain).connect(this.musicBus);
+      gain.gain.setTargetAtTime(volume, this.ctx.currentTime, 1.2);
+      this.music.track = { element, gain };
+      element.addEventListener("ended", () => {
+        if (this.music.track?.element !== element) return;
+        this.stopTrack();
+        this.music.timer = setTimeout(() => this.playTrack(key, index + 1), gap * (0.6 + Math.random() * 0.8) * 1000);
+      });
+      // A browser that wants a touch first gets another chance at the next one
+      element.play().catch(() => addEventListener("pointerdown", () => element.play().catch(() => {}), { once: true }));
+    } catch (error) {
+      console.warn(`[audio] Could not load ${url}; no music for now.`, error);
+    }
+  }
 }
 
 function makeNoise(ctx, seconds) {

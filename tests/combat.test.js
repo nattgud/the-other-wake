@@ -296,3 +296,14 @@ test("whatever lurks under her swims off as soon as someone looks out, and the s
   assert.ok(state.story.fled, "it fled");
   assert.equal(soundingDepth(state), null);
 });
+
+test("what hunts you steps off the stairs on your deck, even half way down a long flight", () => {
+  const { state, player } = voyage(12);
+  Object.assign(player, { x: 14, y: FLOORS.tween, mode: "walk" });
+  spawnBoarders(state, 1);
+  const [b] = state.boarders;
+  // At the foot of the escape stairs, which run on past the 'tween deck to the main deck
+  Object.assign(b, { x: 10.5, y: FLOORS.tank, mode: "walk", connector: null });
+  for (let t = 0; t < 25 && !player.seized; t += 0.1) stepVoyage(state, 0.1, {});
+  assert.equal(player.seized, b.id);
+});

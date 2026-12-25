@@ -1,7 +1,7 @@
 // Network first, so a new version shows at once; the cache is only for playing offline.
 // Caches are shared by every site on the domain, so only this game's own are ever deleted.
 const PREFIX = "the-other-wake-";
-const CACHE_NAME = `${PREFIX}v26`;
+const CACHE_NAME = `${PREFIX}v27`;
 const APP_SHELL = ["./", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (event) => {
